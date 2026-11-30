@@ -1,0 +1,336 @@
+name: DPRO NAIL common UI R1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dpro-nail-common-ui-r1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: dpro-nail-common-ui-r1
+  cancel-in-progress: false
+jobs:
+  verify-and-publish-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser QA
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Patch current source and run mocked browser checks
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/dpro-nail-r1"
+          mkdir -p "$tmp"
+          cat > "$tmp/nail-common-ui.js" <<'DPRO_NAIL_PAYLOAD'
+          /* DPRO NAIL COMMON UI R1 — read-only calendar, existing authenticated API */
+          (function(){
+          'use strict';
+          const $=id=>document.getElementById(id);
+          const h=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+          const key=d=>d.toISOString().slice(0,10), date=d=>new Date(d+'T00:00:00Z');
+          const add=(d,n)=>{const x=date(d);x.setUTCDate(x.getUTCDate()+n);return key(x)};
+          const month=(d,n)=>{const x=date(d);x.setUTCDate(1);x.setUTCMonth(x.getUTCMonth()+n);return key(x)};
+          const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
+          const week=d=>add(d,-((date(d).getUTCDay()+6)%7));
+          const span=(d,m)=>m==='day'?[d]:m==='week'?Array.from({length:7},(_,i)=>add(week(d),i)):Array.from({length:Math.round((date(month(d,1))-date(month(d,0)))/86400000)},(_,i)=>add(month(d,0),i));
+          const time=v=>String(v||'').slice(0,5);
+          const labels={reserved:'予約',arrived:'来店',preparing:'準備',in_service:'施術中',checkout_wait:'会計待ち',completed:'完了',no_show:'無断キャンセル'};
+          function create(a){
+           let selected=today(),mode='month',staff='',generation=0,rows=new Map(),errors=new Set(),settings=null,busy=false,rangeReady=null,controller=null,summaryMonth=null;
+           const root=$(a.root), grid=root.querySelector('[data-cal-grid]'), detail=root.querySelector('[data-cal-detail]'), msg=root.querySelector('[data-cal-msg]'), staffSelect=root.querySelector('[data-cal-staff]');
+           const allowed=()=>a.connected();const filter=rs=>rs.filter(r=>!staff||String(r.staff_id||'')===staff);
+           function stop(){generation++;controller?.abort();controller=null;busy=false;}
+           function clear(){stop();rows.clear();errors.clear();settings=null;staff='';rangeReady=null;summaryMonth=null;staffSelect.innerHTML='<option value="">全担当者</option>';render()}
+           function valid(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(date(d).getTime())&&key(date(d))===d}
+           function closure(d){if(!settings)return '';const toArray=v=>Array.isArray(v)?v:String(v||'').split(',');return toArray(settings.closed_dates).includes(d)?'臨時休業':toArray(settings.holidays).map(Number).includes(date(d).getUTCDay())?'定休日':''}
+           function updateStaff(list){const options=new Map();for(const r of list||[])if(r.id)options.set(String(r.id),r.staff_name||r.name||r.id);for(const rs of rows.values())for(const r of rs)if(r.staff_id)options.set(String(r.staff_id),r.staff_name||options.get(String(r.staff_id))||'担当者');staffSelect.innerHTML='<option value="">全担当者</option>'+[...options].map(([id,n])=>`<option value="${h(id)}">${h(n)}</option>`).join('');if(!options.has(staff))staff='';staffSelect.value=staff}
+           function render(){const ds=span(selected,mode);root.querySelector('[data-cal-period]').textContent=mode==='month'?selected.slice(0,7).replace('-','年')+'月':`${ds[0]}${ds.length>1?' ～ '+ds.at(-1):''}`;root.querySelector('[data-cal-date]').value=selected;root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));grid.className='nail-cal-grid '+mode;grid.innerHTML='';detail.innerHTML='';
+           if(!allowed()){msg.textContent='管理者未接続';return}const known=ds.filter(d=>rows.has(d)).length;const total=ds.reduce((s,d)=>s+filter(rows.get(d)||[]).length,0);msg.textContent=busy?'読み込み中…':errors.size?'一部取得失敗：再取得できます':known===ds.length?`表示期間 ${total}件（有効予約）`:mode==='month'&&rangeReady===false?`日付を選択して件数を確認できます。未取得 ${ds.length-known}日${summaryMonth!==null&&selected.slice(0,7)===today().slice(0,7)?' ／ 今月合計 '+summaryMonth+'件（全担当）':''}。月間一括取得はAPI準備中。`:`未取得 ${ds.length-known}日`;
+           if(mode==='month'||mode==='week'){if(mode==='month'){for(const w of ['月','火','水','木','金','土','日'])grid.insertAdjacentHTML('beforeend',`<div class="nail-cal-weekday">${w}</div>`);for(let i=0;i<(date(ds[0]).getUTCDay()+6)%7;i++)grid.insertAdjacentHTML('beforeend','<div aria-hidden="true"></div>')}
+           for(const d of ds){const rs=rows.get(d);const count=rs?filter(rs).length:null;grid.insertAdjacentHTML('beforeend',`<button type="button" data-day="${d}" aria-pressed="${d===selected}" class="nail-cal-cell ${d===today()?'is-today':''}"><strong>${Number(d.slice(-2))}${mode==='week'?'日':''}</strong><small>${h(closure(d))}</small><span>${errors.has(d)?'取得失敗':count===null?'未取得':count+'件'}</span>${mode==='week'&&rs?filter(rs).slice(0,3).map(r=>`<small>${h(time(r.start_time))} ${h(r.service_name||'予約')}</small>`).join(''):''}</button>`)} }
+           const rs=rows.get(selected);detail.innerHTML=`<div class="nail-cal-detail-head"><h3>${h(selected)} の予定 ${rs?filter(rs).length+'件':''}</h3><button type="button" data-open-day class="btn secondary">施術一覧へ</button></div>`;if(!rs){detail.insertAdjacentHTML('beforeend',`<p>${errors.has(selected)?'取得失敗':'予定を取得してください。'}</p>`);return}const list=filter(rs).sort((x,y)=>time(x.start_time).localeCompare(time(y.start_time)));if(!list.length){detail.insertAdjacentHTML('beforeend','<p>該当する有効予約はありません。</p>');return}for(const r of list)detail.insertAdjacentHTML('beforeend',`<article class="nail-cal-event"><strong>${h(time(r.start_time))}–${h(time(r.end_time))}</strong><div><b>${h(r.customer_name||'お客様')}</b><small>${h(r.service_name||'予約')} ／ ${h(r.staff_name||'指名なし')} ／ ${h(labels[r.workflow_status||'reserved']||r.workflow_status)}</small></div></article>`);
+           }
+           async function load(){stop();rows.clear();errors.clear();if(!allowed()){render();return}const g=generation;controller=new AbortController();const signal=controller.signal;const current=()=>g===generation&&!signal.aborted&&allowed();const ds=span(selected,mode);busy=true;render();try{if(rangeReady!==false&&a.readRange){try{const d=await a.readRange(ds[0],ds.at(-1),signal);if(!current())return;if(!d||d.calendar_version!=='NAIL-CALENDAR-R1'||d.from!==ds[0]||d.to!==ds.at(-1)||!Array.isArray(d.reservations))throw Error('範囲データ不正');rangeReady=true;const next=new Map(ds.map(k=>[k,[]]));for(const r of d.reservations){if(!next.has(r.reservation_date))throw Error('日付範囲不正');next.get(r.reservation_date).push(r)}rows=next;settings=d.settings||null;updateStaff(d.staff);return}catch(e){if(!current())return;if(e.status!==404)throw e;rangeReady=false}}
+           else rangeReady=false;
+           const dates=mode==='month'?[selected]:ds;let cursor=0;const workers=Array.from({length:Math.min(2,dates.length)},async()=>{while(current()&&cursor<dates.length){const d=dates[cursor++];try{const v=await a.readDay(d,signal);if(!current())return;if(v.date!==d||!Array.isArray(v.today_reservations))throw Error('日付データ不正');rows.set(d,v.today_reservations)}catch(e){if(current())errors.add(d)}}});await Promise.all(workers);if(!current())return;try{const v=await a.readSettings(signal);if(current())settings=v.settings||null}catch{}let roster=a.staff?.()||[];if(a.readStaff&&!roster.length)try{const v=await a.readStaff(signal);if(current()&&Array.isArray(v.staff))roster=v.staff}catch{}if(current())updateStaff(roster);
+           }catch(e){if(current())for(const d of ds)errors.add(d)}finally{if(current()){busy=false;render()}}}
+           root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.mode){mode=b.dataset.mode;load()}else if(b.dataset.day){selected=b.dataset.day;if(rows.has(selected))render();else load()}else if(b.hasAttribute('data-prev')){selected=mode==='month'?month(selected,-1):add(selected,mode==='week'?-7:-1);load()}else if(b.hasAttribute('data-next')){selected=mode==='month'?month(selected,1):add(selected,mode==='week'?7:1);load()}else if(b.hasAttribute('data-now')){selected=today();load()}else if(b.hasAttribute('data-reload')){rangeReady=null;load()}else if(b.hasAttribute('data-open-day')&&allowed())a.openDay(selected,staff)});
+           root.querySelector('[data-cal-date]').addEventListener('change',e=>{if(valid(e.target.value)){selected=e.target.value;load()}});staffSelect.addEventListener('change',()=>{staff=staffSelect.value;render()});
+           return {open(d,period,aggregate){if(d&&valid(d))selected=d;if(period)mode=period;summaryMonth=Number.isFinite(aggregate)?aggregate:null;load()},clear,stop,refresh:load,selected:()=>selected};
+          }
+          window.DPRONailCalendar=Object.freeze({create,span,add,month,today});
+          })();
+          DPRO_NAIL_PAYLOAD
+          cat > "$tmp/nail-common-ui.css" <<'DPRO_NAIL_PAYLOAD'
+          /* DPRO NAIL COMMON UI R1 */
+          #kpis .kpi,.stats .stat{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;min-width:0;min-height:116px;text-align:left;white-space:normal;font:inherit;color:inherit;overflow-wrap:anywhere}
+          #kpis .kpi small,.stats .stat small{font-size:14px;line-height:1.35;margin:0;width:100%}#kpis .kpi b,.stats .stat b{font-size:clamp(23px,3vw,32px);line-height:1.18;margin:0;max-width:100%;font-variant-numeric:tabular-nums}#kpis .kpi span,.stats .stat span{font-size:12px;line-height:1.45;margin:0;width:100%}button.kpi,button.stat{cursor:pointer}button.kpi:focus-visible,button.stat:focus-visible,.nail-cal-cell:focus-visible,.nail-guide:focus-visible{outline:3px solid #996a55;outline-offset:2px}
+          #kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.nail-guide{display:block;text-decoration:none;text-align:center}.nail-back{margin:0 0 12px;min-height:44px}.nail-cal-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.nail-cal-controls button{min-height:44px}.nail-cal-controls input,.nail-cal-controls select{width:auto;max-width:100%;min-height:44px}.nail-cal-controls [aria-pressed=true]{background:#68473e;color:white}.nail-cal-grid{display:grid;gap:5px;grid-template-columns:repeat(7,minmax(0,1fr))}.nail-cal-grid.day{display:none}.nail-cal-weekday{text-align:center;font-size:12px;font-weight:800}.nail-cal-cell{min-width:0;min-height:80px;padding:7px 4px;display:flex;flex-direction:column;gap:4px;align-items:center;border:1px solid #e5d9d1;border-radius:10px;background:#fff;color:#2f2926;overflow-wrap:anywhere;cursor:pointer}.nail-cal-cell small{font-size:11px;line-height:1.3}.nail-cal-cell span{font-size:12px}.nail-cal-cell.is-today{border-color:#8c6558}.nail-cal-cell[aria-pressed=true]{background:#f0e6df;outline:2px solid #8c6558;outline-offset:-2px}.nail-cal-detail-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:16px}.nail-cal-event{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:12px;padding:12px;border:1px solid #e5d9d1;border-radius:14px;margin:6px 0;background:white;overflow-wrap:anywhere}.nail-cal-event small{display:block;color:#766d68;margin-top:4px}.nail-cal-msg{font-size:13px;line-height:1.6}.nail-filter{margin-bottom:10px;font-weight:800}.nail-aux-guide{margin:15px 0;text-align:center}.nail-cal-grid.week{grid-template-columns:repeat(7,minmax(0,1fr))}
+          @media(max-width:620px){#kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.nail-cal-grid{gap:3px}.nail-cal-cell{min-height:70px;padding:5px 1px}.nail-cal-cell small,.nail-cal-cell span{font-size:10px}.nail-cal-grid.week{grid-template-columns:repeat(2,minmax(0,1fr))}.nail-cal-event{grid-template-columns:1fr}.nail-cal-controls{gap:5px}.nail-cal-controls .btn{padding:8px 10px}.nail-cal-controls input{min-width:0}.nail-cal-detail-head h3{font-size:16px}}
+          
+          .nail-back[hidden]{display:none!important}
+          DPRO_NAIL_PAYLOAD
+          cat > "$tmp/owner-ui.js" <<'DPRO_NAIL_PAYLOAD'
+          /* DPRO NAIL Owner UI R1 — uses existing security adapter; no write on navigation */
+          (function(){
+          'use strict';
+          const originalSwitch=switchView, originalRefresh=refreshCurrent, originalClear=clearAdminCode, originalRenderDay=renderDay, originalRenderDesigns=renderDesigns;
+          let generation=0,dayGeneration=0,dashboardGeneration=0,cardReturn='',dayStaff='',publicOnly=false,dashData=null,calendar=null;
+          const allowed=()=>!!state.adminCode&&$('unlock').classList.contains('hidden');
+          const read=async(path,params={},signal)=>{const r=await fetch(authQuery(path,params),{cache:'no-store',signal});const d=await r.json().catch(()=>({}));if(!r.ok||d.ok===false){const e=Error(typeof d.message==='string'?d.message:'API '+r.status);e.status=r.status;throw e}const expected=new URLSearchParams(location.search).get('shop_code')||SHOP_CODE;if(d.shop_code!==expected)throw Error('店舗情報が一致しません');return d};
+          function clearNew(){generation++;dayGeneration++;dashboardGeneration++;nailCustomerSearchGeneration++;dashData=null;state.summary=null;state.day=null;state.designs=[];state.designsLoaded=false;state.customerDetail=null;state.selectedCustomer=null;state.followupQueue=[];state.followupLoaded=false;state.followupExcludedItems=[];state.resourcesLoaded=false;cardReturn='';dayStaff='';publicOnly=false;calendar?.clear();for(const id of ['kpis','dashboardToday','dashboardTasks','todayReservations','workflowSummary','customerResults','customerDetail','designGrid','designCount','nailTreatmentList','nailDayCount','nailCustomerCount','nailTreatmentCount'])if($(id))$(id).innerHTML='';$('nailBack').hidden=true;}
+          clearAdminCode=function(){originalClear();clearNew()};
+          function kpi(label,num,desc,action){const tag=action&&num!==null?'button':'div';return `<${tag} class="kpi"${tag==='button'?` type="button" data-nail-card="${action}"`:''}><small>${esc(label)}</small><b>${num===null?'—':esc(num)}</b><span>${esc(desc)}</span></${tag}>`}
+          function draw(){const d=dashData;if(!d){$('kpis').innerHTML='';return}const c=d.summary?.counts||{};const n=(v)=>Number.isFinite(v)?v:null;const cards=[kpi('本日の予約',d.day?.today_reservations.length??null,'有効予約・本日','today'),kpi('今月の予約',n(c.month_reservations),'有効予約・今月','month'),kpi('顧客',d.customers?.length??null,`検索一覧（最大100名）${Number.isFinite(c.customers)&&c.customers>(d.customers?.length??0)?'／登録 '+c.customers+'名':''}`,'customers'),kpi('カルテ',d.treatments?.length??null,`一覧（最大500件）${Number.isFinite(c.treatment_records)&&c.treatment_records>(d.treatments?.length??0)?'／登録 '+c.treatment_records+'件':''}`,'treatments'),kpi('公開デザイン',d.designs?.length??null,'有効・公開中の一覧','designs')];$('kpis').innerHTML=cards.join('')}
+          loadDashboard=async function(force=false){if(!allowed())return;if(dashData&&!force){renderDashboard();return}const g=++dashboardGeneration,session=generation;const current=()=>g===dashboardGeneration&&session===generation&&allowed();$('dashboardNotice').innerHTML=notice('読み込み中','info');$('kpis').innerHTML='';const d=today();const result=await Promise.allSettled([read('/api/admin/summary'),read('/api/admin/day',{date:d}),read('/api/admin/customers/search',{q:''}),read('/api/admin/treatments'),read('/api/admin/designs',{include_inactive:'true'})]);if(!current())return;const get=(i)=>result[i].status==='fulfilled'?result[i].value:null;const summary=get(0),day=get(1),customers=get(2),treatments=get(3),designs=get(4);dashData={summary,day:day?.date===d&&Array.isArray(day.today_reservations)?day:null,customers:Array.isArray(customers?.customers)?customers.customers:null,treatments:Array.isArray(treatments?.treatments)?treatments.treatments:null,designs:Array.isArray(designs?.designs)?designs.designs.filter(x=>x.is_active&&x.is_public):null,allDesigns:Array.isArray(designs?.designs)?designs.designs:null};state.summary=summary;renderDashboard();if(!result.every(r=>r.status==='fulfilled')||Object.values(dashData).some(v=>v===null))$('dashboardNotice').innerHTML=notice('一部情報を取得できませんでした。未取得の件数は「—」と表示します。更新で再取得できます。','err');$('sideApi').textContent=summary&&dashData.day?'API接続OK':'API確認が必要';if(dashData.day?.settings?.shop_name)$('sideShop').textContent=dashData.day.settings.shop_name;};
+          renderDashboard=function(){if(!dashData)return;draw();const day=dashData.day;$('dashboardNotice').innerHTML='';$('todayDateBadge').textContent=fmtDate(day?.date||today());$('dashboardToday').innerHTML=day?renderReservationMini(day.today_reservations):notice('予約を取得できませんでした。','err');const tasks=day?.today_tasks;$('taskCountBadge').textContent=Array.isArray(tasks)?`${tasks.length}件`:'—';$('dashboardTasks').innerHTML=Array.isArray(tasks)?renderTasks(tasks.slice(0,6)):notice('取得できませんでした。','err');};
+          loadDay=async function(force=false){if(!allowed())return;const date=$('dayDate').value||today();$('dayDate').value=date;const g=++dayGeneration,s=generation;$('todayReservations').innerHTML=notice('読み込み中','info');$('nailDayCount').textContent='読み込み中';try{const d=await read('/api/admin/day',{date});if(g!==dayGeneration||s!==generation||!allowed()||$('dayDate').value!==date)return;if(d.date!==date||!Array.isArray(d.today_reservations))throw Error('日付データ不正');state.day=d;renderDay()}catch(e){if(g===dayGeneration&&s===generation&&allowed()){$('todayReservations').innerHTML=notice(e.message,'err');$('nailDayCount').textContent='取得失敗'}}};
+          renderDay=function(){const d=state.day;if(!d)return;const all=d.today_reservations||[],rows=all.filter(r=>!dayStaff||String(r.staff_id||'')===dayStaff);$('nailDayCount').textContent=`${rows.length}件を表示${dayStaff?'（担当者絞り込み）':''}`;state.day={...d,today_reservations:rows,workflow_counts:Object.fromEntries(WORKFLOWS.map(([k])=>[k,rows.filter(r=>(r.workflow_status||'reserved')===k).length]))};try{originalRenderDay()}finally{state.day=d}};
+          renderDesigns=function(){if(!publicOnly){originalRenderDesigns();return}const all=state.designs;state.designs=all.filter(d=>d.is_active&&d.is_public);try{originalRenderDesigns()}finally{state.designs=all}};
+          function treatmentList(list){$('nailTreatmentCount').textContent=list?`${list.length}件を表示（最大500件）`:'取得失敗';$('nailTreatmentList').innerHTML=!list?notice('カルテを取得できませんでした。','err'):list.length?list.map((t,i)=>`<article class="task-card"><b>${esc(fmtDate(t.treatment_date))}　${esc(handLabel(t.hand_foot))}</b><p>${esc(t.nail_shape||'形未登録')} ／ ${t.is_completed?'完了':'下書き'}</p>${t.customer_id?`<button type="button" class="btn secondary small" data-chart-customer="${i}">顧客・カルテ詳細</button>`:''}</article>`).join(''):'<div class="empty">カルテはありません。</div>'; $('nailTreatmentList').querySelectorAll('[data-chart-customer]').forEach(b=>b.addEventListener('click',()=>{const t=list[Number(b.dataset.chartCustomer)];if(t?.customer_id)openCustomerById(t.customer_id)}))}
+          async function refreshTreatments(){const g=generation;try{const d=await read('/api/admin/treatments');if(g===generation&&allowed()&&state.currentView==='treatments')treatmentList(Array.isArray(d.treatments)?d.treatments:null)}catch{if(g===generation&&allowed())treatmentList(null)}}
+          calendar=DPRONailCalendar.create({root:'nailCalendar',connected:allowed,readRange:(from,to,signal)=>read('/api/admin/calendar',{from,to},signal),readDay:(date,signal)=>read('/api/admin/day',{date},signal),readSettings:signal=>read('/api/admin/settings',{},signal),readStaff:signal=>read('/api/admin/staff',{},signal),staff:()=>state.staff,openDay:(d,staff)=>{cardReturn='calendar';dayStaff=staff;$('dayDate').value=d;switchView('today',true)}});
+          function updateBack(){const b=$('nailBack');b.hidden=!cardReturn||state.currentView==='dashboard';b.textContent=cardReturn==='calendar'?'← カレンダーへ戻る':'← ダッシュボードへ戻る'}
+          switchView=function(name,keep=false){if(!allowed())return;if(!keep&&name!==state.currentView&&!(cardReturn&&state.currentView==='treatments'&&name==='customers')){cardReturn='';dayStaff='';publicOnly=false;$('showInactiveDesigns').checked=true}if(state.currentView==='calendar'&&name!=='calendar')calendar.stop();originalSwitch(name);if(name==='calendar'){calendar.open(keep&&cardReturn==='dashboard'?today():undefined,keep&&cardReturn==='dashboard'?'month':undefined,dashData?.summary?.counts?.month_reservations)}if(name==='treatments'&&!keep)refreshTreatments();updateBack();if(keep)window.scrollTo(0,0)};
+          refreshCurrent=function(){if(state.currentView==='calendar')calendar.refresh();else if(state.currentView==='treatments')refreshTreatments();else originalRefresh()};
+          $('nailBack').addEventListener('click',()=>{const target=cardReturn||'dashboard';dayStaff='';publicOnly=false;$('customerQuery').value='';$('showInactiveDesigns').checked=true;cardReturn='';switchView(target);if(target==='dashboard')loadDashboard(true);window.scrollTo(0,0)});
+          $('dayDate').addEventListener('change',()=>{dayStaff='';loadDay(true)});$('nailDayAll').addEventListener('click',()=>{dayStaff='';if(state.day?.date===$('dayDate').value)renderDay();else loadDay(true)});
+          $('showInactiveDesigns').addEventListener('change',()=>{publicOnly=false;renderDesigns()});
+          $('kpis').addEventListener('click',e=>{const b=e.target.closest('[data-nail-card]');if(!b||!allowed()||!dashData)return;const a=b.dataset.nailCard;cardReturn='dashboard';dayStaff='';publicOnly=false;if(a==='today'){$('dayDate').value=dashData.day.date;switchView('today',true)}else if(a==='month'){switchView('calendar',true)}else if(a==='customers'){$('customerQuery').value='';switchView('customers',true);searchCustomers(dashData.customers)}else if(a==='treatments'){switchView('treatments',true);treatmentList(dashData.treatments)}else if(a==='designs'){publicOnly=true;$('showInactiveDesigns').checked=false;state.designs=dashData.allDesigns||[];state.designsLoaded=true;switchView('designs',true);renderDesigns()}});
+          })();
+          DPRO_NAIL_PAYLOAD
+          cat > "$tmp/ipad-ui.js" <<'DPRO_NAIL_PAYLOAD'
+          /* DPRO NAIL iPad UI R1 */
+          (function(){'use strict';
+          const oldView=showView,oldClear=clearAdminCode,oldLoad=loadDay,oldRender=renderReservations,oldStats=renderStats;let cal,filter='all',staff='',back='',generation=0;
+          const allowed=()=>!!state.adminCode&&$('loginScreen').classList.contains('hidden');
+          const read=async(path,params={},signal)=>{const r=await fetch(buildUrl(path,params),{cache:'no-store',signal});const d=await r.json().catch(()=>({}));if(!r.ok||d.ok===false){const e=Error(typeof d.message==='string'?d.message:'API '+r.status);e.status=r.status;throw e}const expected=new URLSearchParams(location.search).get('shop_code')||SHOP_CODE;if(d.shop_code!==expected)throw Error('店舗情報が一致しません');return d};
+          const staffMode=new URLSearchParams(location.search).get('staff_mode')==='1';
+          function matches(r){const k=r.workflow_status||'reserved';return (!staff||String(r.staff_id||'')===staff)&&(filter==='all'||filter==='arrived'&&['arrived','preparing','in_service'].includes(k)||filter===k)}
+          function renderList(){if(!allowed()||!state.day)return;const rs=(state.day.today_reservations||[]).filter(matches);$('nailIpadCount').textContent=`${rs.length}件を表示`;oldRender(rs)}
+          renderReservations=function(rows){if(!allowed())return;oldRender(rows.filter(matches));$('nailIpadCount').textContent=`${rows.filter(matches).length}件を表示`};
+          renderStats=function(rows){if(allowed())oldStats(rows)};
+          loadDay=async function(feedback=false){if(!allowed())return;const g=++generation,d=$('targetDate').value||today();$('targetDate').value=d;$('nailIpadCount').textContent='読み込み中';$('reservationList').innerHTML='';try{const x=await read('/api/admin/day',{date:d});if(g!==generation||!allowed()||$('targetDate').value!==d)return;if(x.date!==d||!Array.isArray(x.today_reservations))throw Error('日付データ不正');state.day=x;renderReservations(x.today_reservations);renderTasks(x.today_tasks||[]);renderStats(x.today_reservations);if(feedback)toast('予定を更新しました。','ok')}catch(e){if(g===generation&&allowed()){$('nailIpadCount').textContent='取得失敗';$('reservationList').innerHTML=notice(e.message,'err');for(const id of ['statReservations','statArrived','statCheckout','statCompleted'])$(id).textContent='—'}}};
+          cal=DPRONailCalendar.create({root:'nailCalendar',connected:allowed,readRange:staffMode?null:(from,to,signal)=>read('/api/admin/calendar',{from,to},signal),readDay:(date,signal)=>read('/api/admin/day',{date},signal),readSettings:signal=>read('/api/admin/settings',{},signal),readStaff:staffMode?null:signal=>read('/api/admin/staff',{},signal),staff:()=>state.staff,openDay:(d,s)=>{staff=s;filter='all';back='calendar';$('targetDate').value=d;showView('today',document.querySelector('.tab[data-view="today"]'),true);loadDay()}});
+          function backButton(){const b=$('nailIpadBack');b.hidden=!back;b.textContent=back==='calendar'?'← カレンダーへ戻る':'← 本日の施術へ戻る'}
+          showView=function(name,btn,keep=false){if(!allowed())return;if(!keep){filter='all';staff='';back=''}if(name!=='calendar')cal.stop();oldView(name,btn);if(name==='calendar')cal.open($('targetDate').value||today(),undefined);if(name==='today')renderList();backButton()};
+          clearAdminCode=function(){oldClear();generation++;cal.clear();state.day=null;filter='all';staff='';back='';$('reservationList').innerHTML='';$('nailIpadCount').textContent='';$('workflowSummary').innerHTML='';$('taskList').innerHTML='';for(const id of ['statReservations','statArrived','statCheckout','statCompleted'])$(id).textContent='—';backButton()};
+          $('nailIpadBack').addEventListener('click',()=>{const target=back==='calendar'?'calendar':'today';showView(target,document.querySelector(`.tab[data-view="${target}"]`));window.scrollTo(0,0)});
+          $('targetDate').addEventListener('change',()=>{staff='';filter='all';back='';backButton();loadDay()});
+          document.querySelectorAll('[data-nail-ipad-card]').forEach(b=>b.addEventListener('click',()=>{if(!allowed()||!state.day)return;filter=b.dataset.nailIpadCard;staff='';back='today';showView('today',document.querySelector('.tab[data-view="today"]'),true);window.scrollTo(0,0)}));
+          })();
+          DPRO_NAIL_PAYLOAD
+          cat > "$tmp/patch.py" <<'DPRO_NAIL_PAYLOAD'
+          from pathlib import Path
+          import hashlib,re,subprocess,sys
+          BASE={'owner.html':'144c3c9e069ba76231a29f69414fe8340e212bc5','owner-ipad.html':'fda64f90a9093332ccd0b0cd5816f2b40a7a8d11','dpro-tutorial-nail.js':'b2748a3f8d7b3ff236dd8641be79eb07dc605805','worker.js':'ba66812a5c978111a57094750c7b6f33940dc06c','nail-pr1-security.js':'218817a018115a17008d146985d8504a3f68dd0a'}
+          root=Path.cwd(); src=Path(__file__).parent
+          
+          def blob(p):return hashlib.sha1(b'blob '+str(len(p)).encode()+b'\0'+p).hexdigest()
+          def once(s,a,b):
+              assert s.count(a)==1, f'anchor count {s.count(a)}: {a[:100]}'
+              return s.replace(a,b,1)
+          def calendar():return '''<section id="view-calendar" class="view"><div id="nailCalendar" class="panel"><div class="section-head"><div><h2>予約カレンダー</h2><p>有効予約を確認する閲覧専用カレンダー。予約作成・変更は既存の操作画面を使用します。</p></div></div><div class="nail-cal-controls"><button type="button" class="btn secondary" data-mode="month">月</button><button type="button" class="btn secondary" data-mode="week">週</button><button type="button" class="btn secondary" data-mode="day">日</button><button type="button" class="btn secondary" data-prev>前へ</button><button type="button" class="btn secondary" data-now>今日</button><button type="button" class="btn secondary" data-next>次へ</button><button type="button" class="btn secondary" data-reload>再取得</button><input type="date" class="input" aria-label="表示日" data-cal-date><select class="input" aria-label="担当者" data-cal-staff><option value="">全担当者</option></select></div><h3 data-cal-period></h3><p data-cal-msg class="nail-cal-msg" role="status"></p><div data-cal-grid class="nail-cal-grid"></div><div data-cal-detail></div></div></section>'''
+          def common(s,script):
+              s=once(s,'</head>','<link rel="stylesheet" href="nail-common-ui.css?v=20261130-r1">\n</head>')
+              s=once(s,'  <script src="dpro-tutorial-nail.js?v=TUTORIAL-NAIL-R3-V1.1" defer></script>',f'  <script src="nail-common-ui.js?v=20261130-r1"></script>\n  <script src="{script}?v=20261130-r1"></script>\n  <script src="dpro-tutorial-nail.js?v=20261130-r1" defer></script>')
+              return s
+          
+          def owner(s):
+              s=common(s,'owner-ui.js')
+              a='<button class="nav-btn" data-view="today"><span>◷</span><span>本日の施術</span></button>'
+              s=once(s,a,a+'\n      <button type="button" class="nav-btn" data-view="calendar"><span>▦</span><span>カレンダー</span></button>')
+              a='<button class="side-btn" onclick="clearAdminCode()">管理コードを削除</button>'
+              s=once(s,a,a+'\n      <a id="dproGuideCenterLink" class="side-btn nail-guide" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a>')
+              s=once(s,'<section id="view-dashboard" class="view active">','<button id="nailBack" type="button" class="btn secondary nail-back" hidden>← ダッシュボードへ戻る</button>\n    <section id="view-dashboard" class="view active">')
+              s=once(s,'<section id="view-today" class="view">',calendar()+'\n    <section id="view-today" class="view">')
+              s=once(s,'<div id="todayReservations"></div>','<div class="nail-filter"><span id="nailDayCount" role="status"></span> <button type="button" class="btn secondary small" id="nailDayAll">全担当者を表示</button></div><div id="todayReservations"></div>')
+              s=once(s,'<section id="view-customers" class="view">','<section id="view-treatments" class="view"><div class="panel"><h2>施術カルテ一覧</h2><p id="nailTreatmentCount" role="status"></p><div id="nailTreatmentList" class="cards"></div></div></section>\n    <section id="view-customers" class="view">')
+              s=once(s,'<div id="customerResults" class="search-results"','<p id="nailCustomerCount" role="status"></p><div id="customerResults" class="search-results"')
+              s=once(s,'dashboard:"ダッシュボード",today:"本日の施術",','dashboard:"ダッシュボード",today:"本日の施術",calendar:"カレンダー",treatments:"施術カルテ一覧",')
+              s=once(s,'async function searchCustomers(){','let nailCustomerSearchGeneration=0;\nasync function searchCustomers(snapshot=null){\n  const seq=++nailCustomerSearchGeneration,code=state.adminCode;')
+              s=once(s,'const data=await api("/api/admin/customers/search",{params:{q}});const rows=data.customers||[];$("customerResults")','const data=Array.isArray(snapshot)?{customers:snapshot}:await api("/api/admin/customers/search",{params:{q}});if(seq!==nailCustomerSearchGeneration||!code||code!==state.adminCode||!$("unlock").classList.contains("hidden"))return;const rows=data.customers||[];$("nailCustomerCount").textContent=`${rows.length}名を表示（最大100名）`;$("customerResults")')
+              s=once(s,'catch(e){$("customerResults").innerHTML=notice(e.message,"err")}','catch(e){if(seq===nailCustomerSearchGeneration&&code===state.adminCode){$("nailCustomerCount").textContent="取得失敗";$("customerResults").innerHTML=notice(e.message,"err")}}')
+              return s
+          
+          def ipad(s):
+              s=common(s,'ipad-ui.js')
+              s=once(s,'<button class="tab" data-view="tasks"','<button type="button" class="tab" data-view="calendar" onclick="showView(\'calendar\',this)">カレンダー</button>\n      <button class="tab" data-view="tasks"')
+              s=once(s,'<section id="view-today" class="view active">','<button type="button" id="nailIpadBack" class="btn secondary nail-back" hidden>← 本日の施術へ戻る</button>\n      '+calendar()+'\n      <section id="view-today" class="view active">')
+              s=once(s,'<div id="reservationList" class="cards">','<div id="nailIpadCount" class="nail-filter" role="status"></div><div id="reservationList" class="cards">')
+              for name,id,key in [('本日の予約','statReservations','all'),('来店済み','statArrived','arrived'),('会計待ち','statCheckout','checkout_wait'),('完了','statCompleted','completed')]:
+                  p=re.compile(r'<div class="stat"><small>'+name+r'</small><b id="'+id+r'">-</b><span>(.*?)</span></div>');assert len(p.findall(s))==1
+                  s=p.sub(lambda m:f'<button type="button" class="stat" data-nail-ipad-card="{key}"><small>{name}</small><b id="{id}">-</b><span>{m[1]}</span></button>',s)
+              s=once(s,'<nav class="tabs">','<div class="nail-aux-guide"><a id="dproGuideCenterLink" class="btn secondary" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a></div>\n    <nav class="tabs">')
+              return s
+          
+          def tutorial(s):
+              s=once(s,"  const defaultState=()=>", "  const managementRoute=()=>['owner.html','owner-ipad.html'].includes(route());\n  const defaultState=()=>")
+              s=once(s,"document.body.appendChild(launcher);","if(!managementRoute())document.body.appendChild(launcher);")
+              s=s.replace('launcher.hidden=false;launcher.focus();','launcher.hidden=false;if(managementRoute())$(\'#dproGuideCenterLink\')?.focus();else launcher.focus();')
+              s=once(s,'if(!state.closed&&!state.skipped&&!state.completed&&validRouteFor(state.currentStep))','if(!managementRoute()&&!state.closed&&!state.skipped&&!state.completed&&validRouteFor(state.currentStep))')
+              return s
+          
+          def worker(s):
+              a='      if (method === "GET" && path === "/api/admin/day") {'
+              s=once(s,a,'''      if (method === "GET" && path === "/api/admin/calendar") {
+                  return json(await adminCalendarRead(request, url, env), 200, requestId, started);
+                }
+          '''+a)
+              a='async function adminDay(request, url, env) {'
+              s=once(s,a,'''// Candidate only: authorized owner/demo, strict tenant range, no writes.
+          async function adminCalendarRead(request, url, env) {
+            const shopCode = getShopCode(url, env);
+            await requireAdmin(request, env, shopCode);
+            const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+            if (!isValidDateString(from) || !isValidDateString(to) || from > to || to > addDays(from, 41)) throw new AppError(400, "期間は1〜42日です。");
+            const [rows, settingsRows, staff] = await Promise.all([
+              sbSelect(env,"nail_reservations",[sel("id,reservation_date,start_time,end_time,staff_id,staff_name,customer_name,service_name,status,workflow_status"),eq("shop_code",shopCode),gte("reservation_date",from),lte("reservation_date",to),"order=reservation_date.asc,start_time.asc","limit=501"]),
+              sbSelect(env,"nail_settings",[sel("holidays,closed_dates,open_time,close_time"),eq("shop_code",shopCode),"limit=1"]),
+              getActiveStaff(env,shopCode,true)
+            ]);
+            if (rows.length >= 501) throw new AppError(400,"予約件数が上限を超えました。期間を短くしてください。");
+            if (!settingsRows.length) throw new AppError(404,"店舗設定がありません。");
+            const reservations=rows.filter(r=>isActiveReservationStatus(r.status));
+            return {ok:true,calendar_version:"NAIL-CALENDAR-R1",shop_code:shopCode,from,to,reservations,settings:settingsRows[0],staff:staff.map(r=>({id:r.id,staff_name:r.staff_name}))};
+          }
+          
+          '''+a)
+              # keep existing system-check route contracts unchanged: candidate is not production yet
+              return s
+          
+          for path,sha in BASE.items():assert blob((root/path).read_bytes())==sha,'Baseline changed: '+path
+          for file,fn in [('owner.html',owner),('owner-ipad.html',ipad),('dpro-tutorial-nail.js',tutorial)]:
+              p=root/file;s=p.read_text();out=fn(s);assert out!=s;p.write_text(out)
+          for file in ['nail-common-ui.js','nail-common-ui.css','owner-ui.js','ipad-ui.js']:
+              p=root/file;assert not p.exists(), 'Existing file: '+file;p.write_bytes((src/file).read_bytes())
+          # Candidate is written outside the Pages source and is never committed or deployed.
+          candidate=src/'candidate';candidate.mkdir(exist_ok=True);(candidate/'worker.js').write_text(worker((root/'worker.js').read_text()))
+          for file in ['owner.html','owner-ipad.html']:
+              for i,m in enumerate(re.finditer(r'<script\b([^>]*)>(.*?)</script>',(root/file).read_text(),re.S|re.I)):
+                  if 'src=' in m[1] or not m[2].strip():continue
+                  p=src/f'{file}-{i}.js';p.write_text(m[2]);subprocess.run(['node','--check',str(p)],check=True)
+          for file in ['nail-common-ui.js','owner-ui.js','ipad-ui.js','dpro-tutorial-nail.js']:
+              subprocess.run(['node','--check',str(root/file)],check=True)
+          # Worker ESM syntax check without altering source extension or production.
+          p=candidate/'worker.mjs';p.write_bytes((candidate/'worker.js').read_bytes());subprocess.run(['node','--check',str(p)],check=True);p.unlink()
+          assert blob((root/'worker.js').read_bytes())==BASE['worker.js']
+          assert blob((root/'nail-pr1-security.js').read_bytes())==BASE['nail-pr1-security.js']
+          print('PATCH OK: UI sources only; worker candidate is isolated')
+          DPRO_NAIL_PAYLOAD
+          cat > "$tmp/qa.py" <<'DPRO_NAIL_PAYLOAD'
+          import json,os,threading,functools,datetime
+          from pathlib import Path
+          from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+          from zoneinfo import ZoneInfo
+          from urllib.parse import urlparse,parse_qs
+          from playwright.sync_api import sync_playwright,expect
+          root=Path.cwd();out=Path(os.environ['RUNNER_TEMP'])/'nail-qa';out.mkdir(exist_ok=True)
+          class Handler(SimpleHTTPRequestHandler):
+              def log_message(self,*args):pass
+          server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=str(root)))
+          threading.Thread(target=server.serve_forever,daemon=True).start();base=f'http://127.0.0.1:{server.server_port}/'
+          now=datetime.datetime.now(ZoneInfo('Asia/Tokyo')).date();day=now.isoformat();other=(now+datetime.timedelta(days=1)).isoformat()
+          rows=[dict(id=f'r{i}',reservation_date=day,start_time=f'{10+i}:00',end_time=f'{11+i}:00',customer_name=f'架空顧客{i}',staff_id='a' if i<3 else 'b',staff_name='架空担当A' if i<3 else '架空担当B',service_name='ネイル',status='reserved',workflow_status=s,customer_id=f'c{i}',hand_foot='hand') for i,s in enumerate(['reserved','arrived','in_service','checkout_wait','completed'])]
+          customers=[dict(id=f'c{i}',customer_name=f'架空顧客{i}') for i in range(3)]
+          treatments=[dict(id=f't{i}',customer_id=f'c{i}',treatment_date=day,hand_foot='hand',is_completed=True) for i in range(2)]
+          designs=[dict(id='d1',design_name='公開デザイン',is_active=True,is_public=True),dict(id='d2',design_name='非公開',is_active=True,is_public=False),dict(id='d3',design_name='停止',is_active=False,is_public=True)]
+          roster=[dict(id='a',staff_name='架空担当A'),dict(id='b',staff_name='架空担当B')]
+          settings=dict(shop_name='架空店舗',holidays=[2],closed_dates=[],open_time='10:00',close_time='19:00')
+          checks=[];writes=[];errors=[];range_enabled=True;day_error=False;requests=[]
+          def check(name):checks.append(name);print('PASS',name,flush=True)
+          def route(r):
+              global range_enabled,day_error
+              u=urlparse(r.request.url);q=parse_qs(u.query);path=u.path
+              if r.request.url.startswith(base):return r.continue_()
+              if u.netloc!='dpro-nail-line-api.dpromstk2000.workers.dev':return r.abort()
+              headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, OPTIONS'}
+              def finish(d,status=200):r.fulfill(status=status,headers=headers,json=d)
+              if r.request.method=='OPTIONS':return r.fulfill(status=204,headers=headers)
+              if r.request.method!='GET':writes.append(r.request.method);return r.abort()
+              requests.append(path)
+              p={'ok':True,'shop_code':'nail_demo'}
+              if path=='/api/health':return finish({**p,'worker_version':'MOCK'})
+              if q.get('admin_code')!=['1234'] or q.get('shop_code')!=['nail_demo']:return finish({'ok':False,'error':'unauthorized'},401)
+              if path=='/api/admin/summary':p.update(counts={'today_reservations':5,'month_reservations':5,'customers':3,'treatment_records':2,'public_designs':1},today=day,workflow_counts={})
+              elif path=='/api/admin/day':
+                  d=q.get('date',[day])[0]
+                  if day_error:return finish({'ok':False,'error':'mock failure'},500)
+                  p.update(date=d,today_reservations=rows if d==day else [],today_tasks=[],workflow_counts={},settings=settings)
+              elif path=='/api/admin/calendar':
+                  if not range_enabled:return finish({'ok':False,'error':'not_found'},404)
+                  f=q['from'][0];t=q['to'][0];p.update(calendar_version='NAIL-CALENDAR-R1',**{'from':f,'to':t},reservations=rows if f<=day<=t else [],settings=settings,staff=roster)
+              elif path=='/api/admin/customers/search':p.update(customers=customers)
+              elif path=='/api/admin/treatments':p.update(treatments=treatments)
+              elif path=='/api/admin/designs':p.update(designs=designs)
+              elif path=='/api/admin/settings':p.update(settings=settings)
+              elif path=='/api/admin/staff':p.update(staff=roster)
+              elif path=='/api/admin/services':p.update(services=[],options=[])
+              else:return finish({'ok':False,'error':'unhandled mock '+path},404)
+              return finish(p)
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox']);p=b.new_page(viewport={'width':1440,'height':900});p.on('pageerror',lambda e:errors.append(str(e)));p.route('**/*',route)
+              p.goto(base+'owner.html?demo=1');p.locator('#unlockCode').fill('1234');p.locator('#unlock button').click();expect(p.locator('#kpis button')).to_have_count(5,timeout=20000);check('owner_login_five_cards')
+              expect(p.locator('#dproGuideCenterLink')).to_be_visible();expect(p.locator('#dproTutorialNailLauncher')).to_have_count(0);expect(p.locator('#dproTutorialNailCard')).to_be_hidden();check('owner_guide_optional')
+              for width in [1920,1440,1024,820,390,320]:
+                  p.set_viewport_size({'width':width,'height':900});assert p.locator('#kpis .kpi').evaluate_all('''cards=>cards.length===5&&cards.every(c=>{const [a,b,d]=[...c.children].map(x=>x.getBoundingClientRect()),r=c.getBoundingClientRect();return a.bottom<=b.top+1&&b.bottom<=d.top+1&&d.bottom<=r.bottom+1&&[a,b,d].every(x=>x.left>=r.left-1&&x.right<=r.right+1)&&c.scrollWidth<=c.clientWidth+2})'''),f'card geometry {width}';check(f'owner_card_layout_{width}')
+              p.set_viewport_size({'width':1440,'height':900});p.screenshot(path=str(out/'owner.png'))
+              for action,count,selector in [('today','5','#nailDayCount'),('customers','3','#nailCustomerCount'),('treatments','2','#nailTreatmentCount'),('designs','1','#designCount')]:
+                  card=p.locator(f'[data-nail-card="{action}"]');expect(card.locator('b')).to_have_text(count);card.click();expect(p.locator(selector)).to_contain_text(count);p.locator('#nailBack').click();expect(p.locator('#kpis button')).to_have_count(5);check('card_count_return_'+action)
+              p.locator('[data-nail-card="month"]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('表示期間 5件');expect(p.locator(f'[data-day="{day}"]')).to_contain_text('5件');check('month_card_exact_range')
+              p.locator('[data-cal-staff]').select_option('a');expect(p.locator(f'[data-day="{day}"]')).to_contain_text('3件');p.locator('[data-mode="day"]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('3件');expect(p.locator('.nail-cal-event')).to_have_count(3);check('day_staff_filter')
+              p.locator('[data-open-day]').click();expect(p.locator('#nailDayCount')).to_contain_text('3件');p.locator('#nailBack').click();expect(p.locator('#view-calendar')).to_be_visible();check('calendar_to_day_and_return')
+              p.locator('[data-mode="week"]').click();expect(p.locator('[data-cal-grid] [data-day]')).to_have_count(7);check('week_mode')
+              range_enabled=False;p.locator('[data-mode="month"]').click();p.locator('[data-reload]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('月間一括取得はAPI準備中');expect(p.locator('[data-cal-grid]')).to_contain_text('未取得');check('range_missing_truthful_fallback')
+              p.locator('[data-mode="day"]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('3件');check('existing_day_api_fallback')
+              day_error=True;p.locator('[data-reload]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('取得失敗');check('read_error_not_zero');day_error=False
+              p.locator('button[onclick="clearAdminCode()"]').click();expect(p.locator('#unlock')).to_be_visible();expect(p.locator('.nail-cal-event')).to_have_count(0);expect(p.locator('#kpis button')).to_have_count(0);check('owner_logout_clears_new_data')
+              p.goto(base+'owner-ipad.html?demo=1');p.locator('#loginCode').fill('1234');p.locator('#loginScreen button').click();expect(p.locator('#statReservations')).to_have_text('5');expect(p.locator('#dproTutorialNailLauncher')).to_have_count(0);check('ipad_login_no_fixed_guide')
+              p.locator('[data-nail-ipad-card="arrived"]').click();expect(p.locator('#nailIpadCount')).to_have_text('2件を表示');p.locator('#nailIpadBack').click();expect(p.locator('#nailIpadCount')).to_have_text('5件を表示');check('ipad_card_exact_and_return')
+              p.locator('.tab[data-view="calendar"]').click();p.locator('[data-mode="week"]').click();expect(p.locator('[data-cal-msg]')).to_contain_text('5件');check('ipad_existing_api_week')
+              p.set_viewport_size({'width':390,'height':844});p.screenshot(path=str(out/'ipad-mobile.png'));check('ipad_mobile_screenshot')
+              assert not writes,writes;assert not errors,errors;check('zero_mutation_and_uncaught_error');b.close()
+          server.shutdown();report={'checks':checks,'passed':len(checks),'write_requests':len(writes),'real_api_requests':0,'mock_range_available_and_missing':True};(out/'RESULT.json').write_text(json.dumps(report,ensure_ascii=False,indent=2));print(json.dumps(report,ensure_ascii=False))
+          DPRO_NAIL_PAYLOAD
+          python "$tmp/patch.py"
+          python "$tmp/qa.py"
+          git diff --check
+          python - <<'PY_CHECK'
+          import subprocess
+          tracked=set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines())
+          assert tracked=={'owner.html','owner-ipad.html','dpro-tutorial-nail.js'},tracked
+          PY_CHECK
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DPRO-NAIL-UI-R1-QA
+          path: ${{ runner.temp }}/nail-qa/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DPRO-NAIL-CALENDAR-WORKER-CANDIDATE-NOT-DEPLOYED
+          path: ${{ runner.temp }}/dpro-nail-r1/candidate/worker.js
+          if-no-files-found: error
+      - name: Commit only verified UI files
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- owner.html owner-ipad.html dpro-tutorial-nail.js nail-common-ui.js nail-common-ui.css owner-ui.js ipad-ui.js
+          git diff --cached --check
+          git commit -m 'DPRO NAIL common UI R1 (owner and iPad; no Worker deployment)'
+          git push origin HEAD:main
+      - name: Request GitHub Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
