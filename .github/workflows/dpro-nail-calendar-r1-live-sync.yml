@@ -1,0 +1,118 @@
+name: DPRO NAIL Calendar R1 live verification and source sync
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dpro-nail-calendar-r1-live-sync.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nail-calendar-r1-live-sync
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Reconstruct exact deployed Worker source
+        run: |
+          python - <<'PY_PATCH'
+          from pathlib import Path
+          import hashlib, subprocess, os
+          p=Path('worker.js')
+          s=p.read_bytes()
+          old='bc089e788ee0dde12a8d9fd58a51bc69abf4ea3f866cabb7c5d9d976d9bf635a'
+          expected='6b67881a9b7452107849497fd18b7c6daaf7db7498798d82eadd372afd86c5fb'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          if sha(s)==expected:
+              print('PASS source already synchronized')
+          elif sha(s)==old:
+              text=s.decode('utf-8')
+              a='      if (method === "GET" && path === "/api/admin/day") {'
+              target='async function adminDay(request, url, env) {'
+              assert text.count(a)==1 and text.count(target)==1, 'source anchors changed'
+              result=text.replace(a,'      if (method === "GET" && path === "/api/admin/calendar") {\n        return json(await adminCalendarRead(request, url, env), 200, requestId, started);\n      }\n'+a).replace(target,'// NAIL calendar R1: authorized owner/demo, strict tenant range, no writes.\nasync function adminCalendarRead(request, url, env) {\n  const shopCode = getShopCode(url, env);\n  const authorizedSettings = await requireAdmin(request, env, shopCode);\n  if (clean(authorizedSettings.shop_code) !== shopCode || (clean(env.FACILITY_CODE) && shopCode !== clean(env.SHOP_CODE))) {\n    throw new AppError(403, "店舗のアクセス権がありません。", null, "CALENDAR_SHOP_MISMATCH");\n  }\n  const from = url.searchParams.get("from"), to = url.searchParams.get("to");\n  if (!isValidDateString(from) || !isValidDateString(to) || from > to || to > addDays(from, 41)) throw new AppError(400, "期間は1〜42日です。");\n  const [rows, settingsRows, staff] = await Promise.all([\n    sbSelect(env,"nail_reservations",[sel("id,reservation_date,start_time,end_time,staff_id,staff_name,customer_name,service_name,status,workflow_status"),eq("shop_code",shopCode),gte("reservation_date",from),lte("reservation_date",to),"order=reservation_date.asc,start_time.asc","limit=501"]),\n    sbSelect(env,"nail_settings",[sel("holidays,closed_dates,open_time,close_time"),eq("shop_code",shopCode),"limit=1"]),\n    getActiveStaff(env,shopCode,true)\n  ]);\n  if (rows.length >= 501) throw new AppError(400,"予約件数が上限を超えました。期間を短くしてください。");\n  if (!settingsRows.length) throw new AppError(404,"店舗設定がありません。");\n  const reservations=rows.filter(r=>isActiveReservationStatus(r.status));\n  return {ok:true,calendar_version:"NAIL-CALENDAR-R1",shop_code:shopCode,from,to,reservations,settings:settingsRows[0],staff:staff.map(r=>({id:r.id,staff_name:r.staff_name}))};\n}\n\n'+target).encode('utf-8')
+              assert sha(result)==expected, 'candidate hash mismatch'
+              p.write_bytes(result)
+              print('PASS exact deployed source reconstructed')
+          else:
+              raise SystemExit('Unexpected GitHub Worker source; no overwrite')
+          assert sha(p.read_bytes())==expected
+          syntax=Path(os.environ['RUNNER_TEMP'])/'nail-calendar-r1.mjs'
+          syntax.write_bytes(p.read_bytes())
+          subprocess.run(['node','--check',str(syntax)],check=True)
+          print('PASS Worker syntax and SHA-256')
+          PY_PATCH
+      - name: Read-only live DEMO checks
+        run: |
+          python - <<'PY_QA'
+          import json, calendar, datetime, urllib.request, urllib.parse, urllib.error
+          from zoneinfo import ZoneInfo
+          base='https://dpro-nail-line-api.dpromstk2000.workers.dev'
+          origin='https://dpromstk2000-lab.github.io'
+          def get(path, params=None, code=None):
+              url=base+path+('?' + urllib.parse.urlencode(params) if params else '')
+              headers={'Accept':'application/json','Origin':origin,'Cache-Control':'no-cache'}
+              if code is not None: headers['X-Admin-Code']=code
+              req=urllib.request.Request(url,headers=headers,method='GET')
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as e:
+                  try: return e.code,json.load(e)
+                  except Exception: return e.code,{}
+              except Exception as e:
+                  raise SystemExit('Live request failed: '+type(e).__name__) from None
+
+          def check(label, condition):
+              if not condition: raise SystemExit('FAIL '+label)
+              print('PASS '+label,flush=True)
+
+          status,health=get('/api/health')
+          check('health / DB / guard / demo boundary',status==200 and health.get('ok') is True and health.get('systemCode')=='NAIL' and health.get('shop_code')=='nail_demo' and health.get('environment')=='demo' and health.get('productionGuard') is True and health.get('versionsAligned') is True)
+          now=datetime.datetime.now(ZoneInfo('Asia/Tokyo')).date()
+          first=now.replace(day=1).isoformat()
+          last=now.replace(day=calendar.monthrange(now.year,now.month)[1]).isoformat()
+          params={'shop_code':'nail_demo','from':first,'to':last}
+          status,b=get('/api/admin/calendar',params)
+          check('calendar without management code rejected',status in (401,403) and b.get('ok') is False)
+          status,b=get('/api/admin/calendar',params,'000000-invalid')
+          check('calendar wrong code rejected',status in (401,403) and b.get('ok') is False)
+          status,b=get('/api/admin/calendar',{**params,'from':'2026-02-30'},'1234')
+          check('invalid date rejected',status==400 and b.get('ok') is False)
+          status,b=get('/api/admin/calendar',{**params,'from':first,'to':(now.replace(day=1)+datetime.timedelta(days=42)).isoformat()},'1234')
+          check('range longer than 42 days rejected',status==400 and b.get('ok') is False)
+          status,c=get('/api/admin/calendar',params,'1234')
+          check('authenticated monthly API response',status==200 and c.get('ok') is True and c.get('calendar_version')=='NAIL-CALENDAR-R1' and c.get('shop_code')=='nail_demo' and c.get('from')==first and c.get('to')==last and isinstance(c.get('reservations'),list) and isinstance(c.get('staff'),list) and isinstance(c.get('settings'),dict))
+          rows=c['reservations']
+          allowed={'reserved','confirmed','changed','manual','phone_reserved','shop_reserved','instagram_reserved'}
+          check('reservation dates and active statuses',all(first<=r.get('reservation_date','')<=last and r.get('status') in allowed for r in rows))
+          check('no duplicate reservation IDs',len({r.get('id') for r in rows})==len(rows) and all(r.get('id') for r in rows))
+          check('minimal calendar response fields',all(set(r)<= {'id','reservation_date','start_time','end_time','staff_id','staff_name','customer_name','service_name','status','workflow_status'} for r in rows))
+          status,s=get('/api/admin/summary',{'shop_code':'nail_demo'},'1234')
+          check('existing dashboard summary API',status==200 and s.get('ok') is True and s.get('shop_code')=='nail_demo')
+          status,d=get('/api/admin/day',{'shop_code':'nail_demo','date':now.isoformat()},'1234')
+          check('existing daily reservation API',status==200 and d.get('ok') is True and d.get('shop_code')=='nail_demo' and d.get('date')==now.isoformat() and isinstance(d.get('today_reservations'),list))
+          today_rows=[r for r in rows if r['reservation_date']==now.isoformat()]
+          check('month card / calendar count consistency',s.get('counts',{}).get('month_reservations')==len(rows))
+          check('day / calendar exact IDs and dashboard count', {r['id'] for r in today_rows}=={r.get('id') for r in d['today_reservations']} and s.get('counts',{}).get('today_reservations')==len(today_rows))
+          print('RESULT: 13/13 live DEMO checks passed; month='+str(len(rows))+'; today='+str(len(today_rows))+'; writes=0; no customer data logged')
+          PY_QA
+      - name: Synchronize GitHub source only (no Cloudflare deployment)
+        run: |
+          set -euo pipefail
+          test "$(sha256sum worker.js | cut -d ' ' -f1)" = "6b67881a9b7452107849497fd18b7c6daaf7db7498798d82eadd372afd86c5fb"
+          if git diff --quiet -- worker.js; then
+            echo 'Worker source already synchronized'
+            exit 0
+          fi
+          test "$(git diff --name-only)" = "worker.js"
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- worker.js
+          git commit -m 'Sync deployed NAIL calendar R1 Worker after live read-only QA'
+          git push origin HEAD:main
