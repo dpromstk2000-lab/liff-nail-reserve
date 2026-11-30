@@ -281,6 +281,9 @@ export default {
           () => adminUpdateStaffServices(request, body, env)
         ), 200, requestId, started);
       }
+      if (method === "GET" && path === "/api/admin/calendar") {
+        return json(await adminCalendarRead(request, url, env), 200, requestId, started);
+      }
       if (method === "GET" && path === "/api/admin/day") {
         return json(await adminDay(request, url, env), 200, requestId, started);
       }
@@ -1849,6 +1852,26 @@ async function adminUpdateStaffServices(request, body, env) {
     staff_ids: rows.filter(row => row.is_available).map(row => row.staff_id),
     staff_services: rows
   };
+}
+
+// NAIL calendar R1: authorized owner/demo, strict tenant range, no writes.
+async function adminCalendarRead(request, url, env) {
+  const shopCode = getShopCode(url, env);
+  const authorizedSettings = await requireAdmin(request, env, shopCode);
+  if (clean(authorizedSettings.shop_code) !== shopCode || (clean(env.FACILITY_CODE) && shopCode !== clean(env.SHOP_CODE))) {
+    throw new AppError(403, "店舗のアクセス権がありません。", null, "CALENDAR_SHOP_MISMATCH");
+  }
+  const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+  if (!isValidDateString(from) || !isValidDateString(to) || from > to || to > addDays(from, 41)) throw new AppError(400, "期間は1〜42日です。");
+  const [rows, settingsRows, staff] = await Promise.all([
+    sbSelect(env,"nail_reservations",[sel("id,reservation_date,start_time,end_time,staff_id,staff_name,customer_name,service_name,status,workflow_status"),eq("shop_code",shopCode),gte("reservation_date",from),lte("reservation_date",to),"order=reservation_date.asc,start_time.asc","limit=501"]),
+    sbSelect(env,"nail_settings",[sel("holidays,closed_dates,open_time,close_time"),eq("shop_code",shopCode),"limit=1"]),
+    getActiveStaff(env,shopCode,true)
+  ]);
+  if (rows.length >= 501) throw new AppError(400,"予約件数が上限を超えました。期間を短くしてください。");
+  if (!settingsRows.length) throw new AppError(404,"店舗設定がありません。");
+  const reservations=rows.filter(r=>isActiveReservationStatus(r.status));
+  return {ok:true,calendar_version:"NAIL-CALENDAR-R1",shop_code:shopCode,from,to,reservations,settings:settingsRows[0],staff:staff.map(r=>({id:r.id,staff_name:r.staff_name}))};
 }
 
 async function adminDay(request, url, env) {
