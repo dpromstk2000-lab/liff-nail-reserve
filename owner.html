@@ -135,6 +135,7 @@ body.nail-operation-owner #view-check{display:none!important}
 <link rel="canonical" href="https://dpro-shop.com/systems/nail">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
   <link rel="stylesheet" href="dpro-tutorial-nail.css?v=TUTORIAL-NAIL-R3-V1.1">
+<link rel="stylesheet" href="nail-common-ui.css?v=20261130-r1">
 </head>
 <body class="nail-operation-demo-page nail-operation-owner">
 <section class="nail-operation-demo-banner" aria-label="公開操作デモの案内">
@@ -168,6 +169,7 @@ body.nail-operation-owner #view-check{display:none!important}
     <nav class="nav">
       <button class="nav-btn active" data-view="dashboard"><span>⌂</span><span>ダッシュボード</span></button>
       <button class="nav-btn" data-view="today"><span>◷</span><span>本日の施術</span></button>
+      <button type="button" class="nav-btn" data-view="calendar"><span>▦</span><span>カレンダー</span></button>
       <button class="nav-btn" data-view="customers"><span>♙</span><span>顧客・カルテ</span></button>
       <button class="nav-btn" data-view="followups"><span>✉</span><span>再来店フォロー</span></button>
       <button class="nav-btn" data-view="designs"><span>◇</span><span>デザインカタログ</span></button>
@@ -181,6 +183,7 @@ body.nail-operation-owner #view-check{display:none!important}
     <div class="sidebar-bottom">
       <div class="mini-status"><b id="sideShop">DPRO NAIL</b><br><span id="sideApi">API確認中</span></div>
       <button class="side-btn" onclick="clearAdminCode()">管理コードを削除</button>
+      <a id="dproGuideCenterLink" class="side-btn nail-guide" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a>
     </div>
   </aside>
 
@@ -195,6 +198,7 @@ body.nail-operation-owner #view-check{display:none!important}
       </div>
     </header>
 
+    <button id="nailBack" type="button" class="btn secondary nail-back" hidden>← ダッシュボードへ戻る</button>
     <section id="view-dashboard" class="view active">
       <div id="dashboardNotice"></div>
       <div id="kpis" class="kpis"></div>
@@ -204,20 +208,22 @@ body.nail-operation-owner #view-check{display:none!important}
       </div>
     </section>
 
+    <section id="view-calendar" class="view"><div id="nailCalendar" class="panel"><div class="section-head"><div><h2>予約カレンダー</h2><p>有効予約を確認する閲覧専用カレンダー。予約作成・変更は既存の操作画面を使用します。</p></div></div><div class="nail-cal-controls"><button type="button" class="btn secondary" data-mode="month">月</button><button type="button" class="btn secondary" data-mode="week">週</button><button type="button" class="btn secondary" data-mode="day">日</button><button type="button" class="btn secondary" data-prev>前へ</button><button type="button" class="btn secondary" data-now>今日</button><button type="button" class="btn secondary" data-next>次へ</button><button type="button" class="btn secondary" data-reload>再取得</button><input type="date" class="input" aria-label="表示日" data-cal-date><select class="input" aria-label="担当者" data-cal-staff><option value="">全担当者</option></select></div><h3 data-cal-period></h3><p data-cal-msg class="nail-cal-msg" role="status"></p><div data-cal-grid class="nail-cal-grid"></div><div data-cal-detail></div></div></section>
     <section id="view-today" class="view">
       <div class="panel">
         <div class="section-head"><div><h2>本日の施術・受付進捗</h2><p>来店、施術開始、会計待ち、完了をボタンで更新します。</p></div><span class="badge">TODAY WORKFLOW</span></div>
         <div class="toolbar"><div class="toolbar-left"><input id="dayDate" class="input" type="date"><button class="btn secondary small" onclick="loadDay(true)">表示</button></div><div id="workflowSummary" class="meta"></div></div>
-        <div id="todayReservations"></div>
+        <div class="nail-filter"><span id="nailDayCount" role="status"></span> <button type="button" class="btn secondary small" id="nailDayAll">全担当者を表示</button></div><div id="todayReservations"></div>
       </div>
     </section>
 
+    <section id="view-treatments" class="view"><div class="panel"><h2>施術カルテ一覧</h2><p id="nailTreatmentCount" role="status"></p><div id="nailTreatmentList" class="cards"></div></div></section>
     <section id="view-customers" class="view">
       <div class="split">
         <div class="panel">
           <div class="section-head"><div><h2>顧客検索</h2><p>名前・電話番号・LINE名から検索します。</p></div><span class="badge">CUSTOMER</span></div>
           <div class="inline"><input id="customerQuery" class="input" placeholder="名前・電話番号・LINE名"><button class="btn brand" onclick="searchCustomers()">検索</button></div>
-          <div id="customerResults" class="search-results" style="margin-top:12px"></div>
+          <p id="nailCustomerCount" role="status"></p><div id="customerResults" class="search-results" style="margin-top:12px"></div>
         </div>
         <div class="panel">
           <div class="section-head"><div><h2>顧客詳細</h2><p>予約、カルテ、写真、次回来店目安を確認します。</p></div><span class="badge info">DETAIL</span></div>
@@ -393,7 +399,7 @@ const API_BASE="https://dpro-nail-line-api.dpromstk2000.workers.dev";
 const SHOP_CODE="nail_demo";
 const VERSION="STEP NAIL-NEXT-10";
 const ADMIN_KEY="DPRO_NAIL_OWNER_ADMIN_CODE";
-const TITLES={dashboard:"ダッシュボード",today:"本日の施術",customers:"顧客・カルテ",followups:"再来店フォロー",designs:"デザインカタログ",manual:"電話・店頭予約",settings:"店舗設定",check:"システム確認"};
+const TITLES={dashboard:"ダッシュボード",today:"本日の施術",calendar:"カレンダー",treatments:"施術カルテ一覧",customers:"顧客・カルテ",followups:"再来店フォロー",designs:"デザインカタログ",manual:"電話・店頭予約",settings:"店舗設定",check:"システム確認"};
 const WORKFLOWS=[["reserved","予約"],["arrived","来店"],["preparing","準備"],["in_service","施術中"],["checkout_wait","会計待ち"],["completed","完了"],["no_show","無断キャンセル"]];
 const state={adminCode:"",currentView:"dashboard",summary:null,day:null,settings:null,services:[],options:[],staff:[],designs:[],selectedCustomer:null,customerDetail:null,activeDesign:null,activeTreatment:null,resourcesLoaded:false,designsLoaded:false,followupQueue:[],followupExcludedItems:[],followupLoaded:false};
 const $=id=>document.getElementById(id);
@@ -652,10 +658,12 @@ function renderDay(){const rows=state.day?.today_reservations||[];const counts=s
 async function updateWorkflow(id,status){try{await api("/api/admin/reservations/workflow",{method:"POST",body:{reservation_id:id,workflow_status:status,note:"owner.html NEXT-9"}});await loadDay(true);state.summary=null;toast(`${workflowLabel(status)}へ更新しました。`,"ok")}catch(e){toast(e.message,"err")}}
 function workflowLabel(v){return Object.fromEntries(WORKFLOWS)[v||"reserved"]||v||"予約"}
 function handLabel(v){return v==="foot"?"フット":v==="both"?"両方":"ハンド"}
-async function searchCustomers(){
+let nailCustomerSearchGeneration=0;
+async function searchCustomers(snapshot=null){
+  const seq=++nailCustomerSearchGeneration,code=state.adminCode;
   const q=$("customerQuery").value.trim();$("customerResults").innerHTML='<span class="loading"><span class="spinner"></span>検索中</span>';
-  try{const data=await api("/api/admin/customers/search",{params:{q}});const rows=data.customers||[];$("customerResults").innerHTML=rows.length?rows.map(c=>`<div class="customer-card"><div class="card-head"><div><h3>${esc(c.customer_name||"名前未登録")}</h3><div class="sub">${esc(c.phone||"")} ${c.line_display_name?`／ ${esc(c.line_display_name)}`:""}</div></div><span class="badge ${c.line_user_id?"ok":""}">${c.line_user_id?"LINE連携":"電話登録"}</span></div><div class="meta"><span class="pill">来店 ${c.visit_count||0}回</span>${c.last_visit_date?`<span class="pill">最終 ${fmtDate(c.last_visit_date)}</span>`:""}</div><button class="btn secondary small" onclick="openCustomerById('${esc(c.id)}')">詳細を開く</button></div>`).join(""):'<div class="empty" style="grid-column:1/-1">該当する顧客はいません。</div>';}
-  catch(e){$("customerResults").innerHTML=notice(e.message,"err")}
+  try{const data=Array.isArray(snapshot)?{customers:snapshot}:await api("/api/admin/customers/search",{params:{q}});if(seq!==nailCustomerSearchGeneration||!code||code!==state.adminCode||!$("unlock").classList.contains("hidden"))return;const rows=data.customers||[];$("nailCustomerCount").textContent=`${rows.length}名を表示（最大100名）`;$("customerResults").innerHTML=rows.length?rows.map(c=>`<div class="customer-card"><div class="card-head"><div><h3>${esc(c.customer_name||"名前未登録")}</h3><div class="sub">${esc(c.phone||"")} ${c.line_display_name?`／ ${esc(c.line_display_name)}`:""}</div></div><span class="badge ${c.line_user_id?"ok":""}">${c.line_user_id?"LINE連携":"電話登録"}</span></div><div class="meta"><span class="pill">来店 ${c.visit_count||0}回</span>${c.last_visit_date?`<span class="pill">最終 ${fmtDate(c.last_visit_date)}</span>`:""}</div><button class="btn secondary small" onclick="openCustomerById('${esc(c.id)}')">詳細を開く</button></div>`).join(""):'<div class="empty" style="grid-column:1/-1">該当する顧客はいません。</div>';}
+  catch(e){if(seq===nailCustomerSearchGeneration&&code===state.adminCode){$("nailCustomerCount").textContent="取得失敗";$("customerResults").innerHTML=notice(e.message,"err")}}
 }
 async function openCustomerById(id){switchView("customers");$("customerDetail").innerHTML='<span class="loading"><span class="spinner"></span>顧客情報を読み込み中</span>';try{state.customerDetail=await api("/api/admin/customers/detail",{params:{customer_id:id}});state.selectedCustomer=state.customerDetail.customer;renderCustomerDetail();}catch(e){$("customerDetail").innerHTML=notice(e.message,"err")}}
 function renderCustomerDetail(){
@@ -730,6 +738,8 @@ window.addEventListener("DOMContentLoaded",async()=>{
   }
 });
 </script>
-  <script src="dpro-tutorial-nail.js?v=TUTORIAL-NAIL-R3-V1.1" defer></script>
+  <script src="nail-common-ui.js?v=20261130-r1"></script>
+  <script src="owner-ui.js?v=20261130-r1"></script>
+  <script src="dpro-tutorial-nail.js?v=20261130-r1" defer></script>
 </body>
 </html>

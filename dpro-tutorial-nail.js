@@ -23,6 +23,7 @@
 
   const $=s=>document.querySelector(s);
   const route=()=>{if(location.pathname.endsWith('/'))return 'index.html';const p=location.pathname.split('/').filter(Boolean).pop()||'index.html';return p;};
+  const managementRoute=()=>['owner.html','owner-ipad.html'].includes(route());
   const defaultState=()=>({version:VERSION,currentStep:1,completed:false,skipped:false,closed:true,lastRoute:route(),cardPosition:null});
   let state=loadState();
   let card=null,highlight=null,launcher=null,currentTarget=null,drag=null;
@@ -41,7 +42,7 @@
   function buildUi(){
     if($('#dproTutorialNailCard')) return;
     highlight=document.createElement('div');highlight.className='dpro-tutorial-highlight';highlight.id='dproTutorialNailHighlight';document.body.appendChild(highlight);
-    launcher=document.createElement('button');launcher.id='dproTutorialNailLauncher';launcher.type='button';launcher.textContent='First10 ガイド';launcher.addEventListener('click',()=>resumeTutorial());document.body.appendChild(launcher);
+    launcher=document.createElement('button');launcher.id='dproTutorialNailLauncher';launcher.type='button';launcher.textContent='First10 ガイド';launcher.addEventListener('click',()=>resumeTutorial());if(!managementRoute())document.body.appendChild(launcher);
     card=document.createElement('section');card.id='dproTutorialNailCard';card.className='dpro-tutorial-card';card.hidden=true;card.setAttribute('role','dialog');card.setAttribute('aria-modal','false');card.setAttribute('aria-labelledby','dproTutorialNailTitle');
     card.innerHTML=`<div class="dpro-tutorial-drag-handle" id="dproTutorialNailHandle" tabindex="0" role="button" aria-label="Tutorialカードを移動"><span>FIRST10 / ${SYSTEM}</span><span class="dpro-tutorial-drag-dots" aria-hidden="true">⠿</span></div><div class="dpro-tutorial-body"><div class="dpro-tutorial-kicker" id="dproTutorialNailKicker"></div><h2 id="dproTutorialNailTitle" tabindex="-1"></h2><p id="dproTutorialNailText"></p><div class="dpro-tutorial-progress" aria-hidden="true"><span id="dproTutorialNailProgress"></span></div><div class="dpro-tutorial-route" id="dproTutorialNailRoute"></div><div id="dproTutorialNailComplete" class="dpro-tutorial-complete" hidden></div></div><div class="dpro-tutorial-actions"><button type="button" class="dpro-back" id="dproTutorialNailBack">戻る</button><button type="button" class="dpro-next" id="dproTutorialNailNext">次へ</button><button type="button" class="dpro-skip" id="dproTutorialNailSkip">スキップ</button></div>`;
     document.body.appendChild(card);
@@ -89,14 +90,14 @@
   function showComplete(){clearTransient();currentTarget=null;updateHighlight();state.completed=true;state.closed=false;state.skipped=false;state.currentStep=10;saveState();card.hidden=false;launcher.hidden=true;$('#dproTutorialNailKicker').textContent='FIRST10 COMPLETE';$('#dproTutorialNailTitle').textContent='First10 完了';$('#dproTutorialNailText').textContent='10ステップの確認が完了しました。業務データは変更していません。';$('#dproTutorialNailProgress').style.width='100%';$('#dproTutorialNailRoute').textContent='business mutation 0';$('#dproTutorialNailBack').disabled=false;$('#dproTutorialNailNext').textContent='もう一度';$('#dproTutorialNailSkip').textContent='閉じる';$('#dproTutorialNailComplete').hidden=false;$('#dproTutorialNailComplete').innerHTML='<strong>✓ 完了</strong><p>ReplayするとTutorial進捗だけを初期化します。</p>';$('#dproTutorialNailTitle').focus({preventScroll:true});clampCard();}
   function next(){if(state.completed){replay();return;}if(state.currentStep>=10){showComplete();return;}renderStep(state.currentStep+1);}
   function back(){if(state.completed){state.completed=false;renderStep(10);return;}if(state.currentStep<=1)return;renderStep(state.currentStep-1);}
-  function closeTutorial(){state.closed=true;saveState();card.hidden=true;highlight.style.display='none';clearTransient();currentTarget=null;refreshLauncher();launcher.hidden=false;launcher.focus();}
-  function skip(){if(state.completed){closeTutorial();return;}state.skipped=true;state.closed=true;saveState();card.hidden=true;highlight.style.display='none';clearTransient();currentTarget=null;refreshLauncher();launcher.hidden=false;launcher.focus();}
+  function closeTutorial(){state.closed=true;saveState();card.hidden=true;highlight.style.display='none';clearTransient();currentTarget=null;refreshLauncher();launcher.hidden=false;if(managementRoute())$('#dproGuideCenterLink')?.focus();else launcher.focus();}
+  function skip(){if(state.completed){closeTutorial();return;}state.skipped=true;state.closed=true;saveState();card.hidden=true;highlight.style.display='none';clearTransient();currentTarget=null;refreshLauncher();launcher.hidden=false;if(managementRoute())$('#dproGuideCenterLink')?.focus();else launcher.focus();}
   function replay(){localStorage.removeItem(STORAGE_KEY);state=defaultState();state.closed=false;saveState();renderStep(1);}
   function resumeTutorial(){if(state.completed||state.skipped){replay();return;}state.closed=false;saveState();renderStep(state.currentStep||1);}
   function refreshLauncher(){if(!launcher)return;launcher.textContent=state.completed?'First10 をもう一度':state.skipped?'First10 を再開':state.currentStep>1?'First10 を再開':'First10 ガイド';}
 
   document.addEventListener('DOMContentLoaded',()=>{
-    buildUi();const marker=parseMarker();if(marker&&validRouteFor(marker)){state.currentStep=marker;state.closed=false;state.skipped=false;saveState();renderStep(marker);}else{refreshLauncher();if(!state.closed&&!state.skipped&&!state.completed&&validRouteFor(state.currentStep))renderStep(state.currentStep,{focus:false});}
+    buildUi();const marker=parseMarker();if(marker&&validRouteFor(marker)){state.currentStep=marker;state.closed=false;state.skipped=false;saveState();renderStep(marker);}else{refreshLauncher();if(!managementRoute()&&!state.closed&&!state.skipped&&!state.completed&&validRouteFor(state.currentStep))renderStep(state.currentStep,{focus:false});}
   },{once:true});
   window.DPRO_NAIL_TUTORIAL=Object.freeze({version:VERSION,map:MAP,start:()=>replay(),resume:()=>resumeTutorial(),close:()=>closeTutorial(),state:()=>({...state})});
 })();

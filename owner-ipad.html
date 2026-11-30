@@ -121,6 +121,7 @@ body.nail-operation-owner #view-check{display:none!important}
 <link rel="canonical" href="https://dpro-shop.com/systems/nail">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
   <link rel="stylesheet" href="dpro-tutorial-nail.css?v=TUTORIAL-NAIL-R3-V1.1">
+<link rel="stylesheet" href="nail-common-ui.css?v=20261130-r1">
 </head>
 <body class="nail-operation-demo-page nail-operation-ipad">
 <section class="nail-operation-demo-banner" aria-label="公開操作デモの案内">
@@ -164,20 +165,24 @@ body.nail-operation-owner #view-check{display:none!important}
       <p class="lead">予約一覧は軽く表示し、カルテと写真は予約を選んだときだけ読み込みます。来店から会計完了・次回予約まで、現場の操作を順番に進められます。</p>
       <div class="stats">
         <div class="stat"><small>API</small><b id="statApi">確認中</b><span id="statVersion">Worker</span></div>
-        <div class="stat"><small>本日の予約</small><b id="statReservations">-</b><span>有効予約</span></div>
-        <div class="stat"><small>来店済み</small><b id="statArrived">-</b><span>来店〜施術中</span></div>
-        <div class="stat"><small>会計待ち</small><b id="statCheckout">-</b><span>施術終了</span></div>
-        <div class="stat"><small>完了</small><b id="statCompleted">-</b><span>本日の完了</span></div>
+        <button type="button" class="stat" data-nail-ipad-card="all"><small>本日の予約</small><b id="statReservations">-</b><span>有効予約</span></button>
+        <button type="button" class="stat" data-nail-ipad-card="arrived"><small>来店済み</small><b id="statArrived">-</b><span>来店〜施術中</span></button>
+        <button type="button" class="stat" data-nail-ipad-card="checkout_wait"><small>会計待ち</small><b id="statCheckout">-</b><span>施術終了</span></button>
+        <button type="button" class="stat" data-nail-ipad-card="completed"><small>完了</small><b id="statCompleted">-</b><span>本日の完了</span></button>
       </div>
     </header>
 
+    <div class="nail-aux-guide"><a id="dproGuideCenterLink" class="btn secondary" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a></div>
     <nav class="tabs">
       <button class="tab active" data-view="today" onclick="showView('today',this)">本日の施術</button>
+      <button type="button" class="tab" data-view="calendar" onclick="showView('calendar',this)">カレンダー</button>
       <button class="tab" data-view="tasks" onclick="showView('tasks',this)">今日やること</button>
       <button class="tab" data-view="quick" onclick="showView('quick',this)">すぐ使う操作</button>
     </nav>
 
     <main>
+      <button type="button" id="nailIpadBack" class="btn secondary nail-back" hidden>← 本日の施術へ戻る</button>
+      <section id="view-calendar" class="view"><div id="nailCalendar" class="panel"><div class="section-head"><div><h2>予約カレンダー</h2><p>有効予約を確認する閲覧専用カレンダー。予約作成・変更は既存の操作画面を使用します。</p></div></div><div class="nail-cal-controls"><button type="button" class="btn secondary" data-mode="month">月</button><button type="button" class="btn secondary" data-mode="week">週</button><button type="button" class="btn secondary" data-mode="day">日</button><button type="button" class="btn secondary" data-prev>前へ</button><button type="button" class="btn secondary" data-now>今日</button><button type="button" class="btn secondary" data-next>次へ</button><button type="button" class="btn secondary" data-reload>再取得</button><input type="date" class="input" aria-label="表示日" data-cal-date><select class="input" aria-label="担当者" data-cal-staff><option value="">全担当者</option></select></div><h3 data-cal-period></h3><p data-cal-msg class="nail-cal-msg" role="status"></p><div data-cal-grid class="nail-cal-grid"></div><div data-cal-detail></div></div></section>
       <section id="view-today" class="view active">
         <div class="grid">
           <div class="panel">
@@ -189,7 +194,7 @@ body.nail-operation-owner #view-check{display:none!important}
               <div class="toolbar-left"><input id="targetDate" class="input" type="date" style="width:auto"><button class="btn secondary small" onclick="loadDay(true)">表示</button><button class="btn secondary small" onclick="setToday()">今日</button></div>
               <div id="workflowSummary" class="meta"></div>
             </div>
-            <div id="reservationList" class="cards"><div class="empty">管理コードを入力してください。</div></div>
+            <div id="nailIpadCount" class="nail-filter" role="status"></div><div id="reservationList" class="cards"><div class="empty">管理コードを入力してください。</div></div>
           </div>
           <aside class="panel">
             <div class="section-head"><div><h2>現場の流れ</h2><p>予約ごとに上から順番に進めます。</p></div><span class="badge">OPERATION</span></div>
@@ -542,6 +547,8 @@ function productSitePreviewView(){
       }
     });
   </script>
-  <script src="dpro-tutorial-nail.js?v=TUTORIAL-NAIL-R3-V1.1" defer></script>
+  <script src="nail-common-ui.js?v=20261130-r1"></script>
+  <script src="ipad-ui.js?v=20261130-r1"></script>
+  <script src="dpro-tutorial-nail.js?v=20261130-r1" defer></script>
 </body>
 </html>
