@@ -72,6 +72,9 @@ jobs:
               print('PASS '+label,flush=True)
 
           status,health=get('/api/health')
+          # Log allowlisted health flags only; preserve the original gate below.
+          diagnostic={'http':status,'systemNAIL':health.get('systemCode')=='NAIL','demoShop':health.get('shop_code')=='nail_demo','demoEnvironment':health.get('environment')=='demo','productionGuard':health.get('productionGuard') is True,'ok':health.get('ok') is True,'versionsAligned':health.get('versionsAligned') is True,'databaseOK':(health.get('database') or {}).get('ok') is True,'databaseAligned':(health.get('databaseVersion') or {}).get('aligned') is True,'workerAligned':(health.get('workerVersion') or {}).get('aligned') is True,'frontendAligned':(health.get('frontendVersion') or {}).get('aligned') is True,'staffBoundaryReady':(health.get('security') or {}).get('staffBoundaryReady') is True,'lineIdentityConfigured':(health.get('security') or {}).get('lineIdentityConfigured') is True,'ownerAuthConfigured':(health.get('security') or {}).get('ownerAuthConfigured') is True}
+          print('HEALTH DIAGNOSTIC '+json.dumps(diagnostic),flush=True)
           check('health / DB / guard / demo boundary',status==200 and health.get('ok') is True and health.get('systemCode')=='NAIL' and health.get('shop_code')=='nail_demo' and health.get('environment')=='demo' and health.get('productionGuard') is True and health.get('versionsAligned') is True)
           now=datetime.datetime.now(ZoneInfo('Asia/Tokyo')).date()
           first=now.replace(day=1).isoformat()
