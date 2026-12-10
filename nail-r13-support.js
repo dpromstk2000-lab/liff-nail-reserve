@@ -10,7 +10,29 @@ dialog.innerHTML=`<header><div><h2 id="nailR13Title">操作サポート</h2><p>�
 document.body.append(dialog);const q=s=>dialog.querySelector(s),note=q('#nailR13Note'),green=q('.nail-r13-green');
 q('#nailR13Role').textContent=current.label;q('.nail-r13-blue').href='guide-center.html?role='+role;q('.nail-r13-yellow').href='print-manual.html?role='+role;
 const guardNotice='体験は閲覧・説明のみです。予約送信・保存・取消・LINE送信・共有データ初期化は行いません。';
-function inDemo(){const url=new URL(location.href), p=url.searchParams;return url.origin===new URL(publicBase).origin&&url.pathname===new URL(current.page,publicBase).pathname&&window.DPRO_NAIL_PR1?.demo===true&&!window.DPRO_NAIL_PR1.staffMode&&[...p.keys()].every(k=>['v','shop_code','demo'].includes(k))&&(!p.has('demo')||p.get('demo')==='1')&&(!p.has('shop_code')||p.get('shop_code')==='nail_demo')}
+// Recognize only the actual published NAIL role and documented preview parameters.
+// Authentication and server-side health remain independent mandatory gates.
+function demoReason(){
+  const url=new URL(location.href), p=url.searchParams, expected=new URL(current.page,publicBase), sec=window.DPRO_NAIL_PR1;
+  const aliases=[expected.pathname,expected.pathname.replace(/\.html$/,'')];
+  if(baseRole==='customer')aliases.push(new URL(publicBase).pathname);
+  if(url.origin!==expected.origin||!aliases.includes(url.pathname))return '公開DEMOのURLが一致しません';
+  if(!sec||sec.systemCode!=='NAIL'||sec.workerOrigin!==new URL(healthURL).origin)return '既存の認証・安全確認スクリプトが読み込まれていません';
+  if(sec.demo!==true||sec.staffMode!==false)return '公開DEMOの認証モードではありません';
+  const previewRole=baseRole==='owner'||baseRole==='ipad';
+  const allowed=previewRole?['v','shop_code','demo','view','auto','embed_demo']:['v','shop_code','demo'];
+  for(const key of p.keys())if(!allowed.includes(key)||p.getAll(key).length!==1)return '公開DEMOに対応していないURL指定があります';
+  if((p.has('demo')&&p.get('demo')!=='1')||(p.has('shop_code')&&p.get('shop_code')!=='nail_demo'))return '公開DEMO店舗の指定が一致しません';
+  if(p.has('view')){
+    const views=baseRole==='owner'?['dashboard','today','calendar','treatments','customers','followups','designs','manual','settings']:['today','calendar','tasks','quick'];
+    if(!views.includes(p.get('view')))return '公開DEMOの業務画面指定が一致しません';
+  }
+  if(p.has('auto')||p.has('embed_demo')){
+    if(p.get('demo')!=='1'||p.get('shop_code')!=='nail_demo'||(p.has('auto')&&p.get('auto')!=='1')||(p.has('embed_demo')&&p.get('embed_demo')!=='1'))return '製品紹介用DEMOの指定が一致しません';
+  }
+  return '';
+}
+function inDemo(){return demoReason()===''}
 function loggedIn(){const gate=document.getElementById(baseRole==='owner'?'unlock':baseRole==='ipad'?'loginScreen':'__none');return !gate||gate.classList.contains('hidden')}
 let generation=0,focusBefore=null;
 function open(){if(dialog.open)return;focusBefore=document.activeElement;green.disabled=false;note.textContent=role==='staff'?'スタッフ限定権限：安全な専用公開DEMOは確認できていないため、体験開始はできません。操作ガイドをご利用ください。':guardNotice;q('#nailR13TourAction').textContent=role==='staff'?'開始不可（専用DEMO未確認）':inDemo()?'この画面で開始（安全確認後）':'対象公開DEMOを確認';dialog.showModal();q('.nail-r13-close').focus({preventScroll:true})}
@@ -18,7 +40,7 @@ function close(){if(dialog.open)dialog.close()}
 entry.addEventListener('click',open);q('.nail-r13-close').addEventListener('click',close);dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}});dialog.addEventListener('close',()=>{generation++;if(!tour.open)(focusBefore?.isConnected?focusBefore:entry).focus({preventScroll:true})});
 // Only explicit server-side evidence permits an explanatory tour. A URL marker alone is never sufficient.
 function healthOk(h){return h?.ok===true&&h.systemCode==='NAIL'&&h.shop_code==='nail_demo'&&h.environment==='demo'&&h.productionGuard===true&&h.systemCheckReady===true&&h.versionsAligned===true&&h.database?.ok===true&&h.security?.lineIdentityServerVerify===true&&h.security?.staffBoundaryReady===true&&h.security?.secretsClientExposed===false}
-green.addEventListener('click',async()=>{if(role==='staff'){note.textContent='スタッフ専用公開DEMOの隔離と権限が未確認です。開始を停止しています。';return}const g=++generation;green.disabled=true;note.textContent='公開DEMOのサーバー側安全条件を読み取り確認中…';try{const res=await fetch(healthURL,{method:'GET',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8000)});const h=await res.json();if(g!==generation||!dialog.open)return;if(!res.ok||!healthOk(h))throw Error('安全条件未確認');if(!inDemo()){note.textContent='安全条件を確認しました。現在の画面では体験を開始しません。';const a=document.createElement('a');a.href=new URL(current.page,publicBase).href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=' 対象公開DEMOを別タブで開く ↗（既存認証後に操作サポートから開始）';note.append(a);return}if(!loggedIn()){note.textContent='既存のDEMO認証を完了してから開始してください。認証の自動入力・解除は行いません。';return}close();startTour()}catch(_){if(g===generation&&dialog.open)note.textContent='公開DEMOのサーバー側安全条件を確認できませんでした。体験開始を停止しています。操作ガイドをご利用ください。'}finally{if(g===generation)green.disabled=false}});
+green.addEventListener('click',async()=>{if(role==='staff'){note.textContent='スタッフ専用公開DEMOの隔離と権限が未確認です。開始を停止しています。';return}const g=++generation;green.disabled=true;note.textContent='公開DEMOのサーバー側安全条件を読み取り確認中…';try{const res=await fetch(healthURL,{method:'GET',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8000)});const h=await res.json();if(g!==generation||!dialog.open)return;if(!res.ok||!healthOk(h))throw Error('安全条件未確認');const reason=demoReason();if(reason){note.textContent='安全条件を確認しましたが、体験開始を停止しています。理由：'+reason+'。';const a=document.createElement('a');a.href=new URL(current.page,publicBase).href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=' 対象公開DEMOを別タブで開く ↗（既存認証後に操作サポートから開始）';note.append(a);return}if(!loggedIn()){note.textContent='既存のDEMO認証を完了してから開始してください。認証の自動入力・解除は行いません。';return}close();startTour()}catch(_){if(g===generation&&dialog.open)note.textContent='公開DEMOのサーバー側安全条件を確認できませんでした。体験開始を停止しています。操作ガイドをご利用ください。'}finally{if(g===generation)green.disabled=false}});
 const tour=document.createElement('dialog');tour.id='nailR13Tour';tour.setAttribute('aria-labelledby','nailR13TourTitle');tour.innerHTML='<div class="nail-r13-handle" tabindex="0" aria-label="説明カードを移動（矢印キーでも可）">体験型チュートリアル　移動 ⠿</div><div class="nail-r13-body"><h2 id="nailR13TourTitle"></h2><p class="nail-r13-how"></p><p class="nail-r13-warning"></p></div><div class="nail-r13-actions"><button type="button" class="nail-r13-prev">前へ</button><button type="button" class="nail-r13-next">次へ</button><button type="button" class="nail-r13-end">閉じる</button></div>';document.body.append(tour);
 const highlight=document.createElement('div');highlight.id='nailR13Highlight';highlight.hidden=true;highlight.setAttribute('aria-hidden','true');document.body.append(highlight);
 const steps=current.items.filter(x=>x.target), t=s=>tour.querySelector(s), handle=t('.nail-r13-handle');let i=0,target=null,initial=null,drag=null,observer=null,manual=null;
