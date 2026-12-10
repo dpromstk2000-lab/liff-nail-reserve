@@ -120,8 +120,8 @@ body.nail-operation-owner #view-check{display:none!important}
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="canonical" href="https://dpro-shop.com/systems/nail">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
-  <link rel="stylesheet" href="dpro-tutorial-nail.css?v=TUTORIAL-NAIL-R3-V1.1">
 <link rel="stylesheet" href="nail-common-ui.css?v=20261130-r1">
+<link rel="stylesheet" href="nail-r13-support.css?v=20261210">
 </head>
 <body class="nail-operation-demo-page nail-operation-ipad">
 <section class="nail-operation-demo-banner" aria-label="公開操作デモの案内">
@@ -171,13 +171,12 @@ body.nail-operation-owner #view-check{display:none!important}
         <button type="button" class="stat" data-nail-ipad-card="completed"><small>完了</small><b id="statCompleted">-</b><span>本日の完了</span></button>
       </div>
     </header>
-
-    <div class="nail-aux-guide"><a id="dproGuideCenterLink" class="btn secondary" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a></div>
     <nav class="tabs">
       <button class="tab active" data-view="today" onclick="showView('today',this)">本日の施術</button>
       <button type="button" class="tab" data-view="calendar" onclick="showView('calendar',this)">カレンダー</button>
       <button class="tab" data-view="tasks" onclick="showView('tasks',this)">今日やること</button>
       <button class="tab" data-view="quick" onclick="showView('quick',this)">すぐ使う操作</button>
+    <button type="button" id="nailR13Support" class="nail-r13-entry" aria-haspopup="dialog">？ 操作サポート</button>
     </nav>
 
     <main>
@@ -549,6 +548,7 @@ function productSitePreviewView(){
   </script>
   <script src="nail-common-ui.js?v=20261130-r1"></script>
   <script src="ipad-ui.js?v=20261130-r1"></script>
-  <script src="dpro-tutorial-nail.js?v=20261130-r1" defer></script>
+<script src="nail-r13-content.js?v=20261210" defer></script>
+<script src="nail-r13-support.js?v=20261210" data-role="ipad" defer></script>
 </body>
 </html>

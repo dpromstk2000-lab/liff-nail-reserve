@@ -134,8 +134,8 @@ body.nail-operation-owner #view-check{display:none!important}
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="canonical" href="https://dpro-shop.com/systems/nail">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
-  <link rel="stylesheet" href="dpro-tutorial-nail.css?v=TUTORIAL-NAIL-R3-V1.1">
 <link rel="stylesheet" href="nail-common-ui.css?v=20261130-r1">
+<link rel="stylesheet" href="nail-r13-support.css?v=20261210">
 </head>
 <body class="nail-operation-demo-page nail-operation-owner">
 <section class="nail-operation-demo-banner" aria-label="公開操作デモの案内">
@@ -183,7 +183,7 @@ body.nail-operation-owner #view-check{display:none!important}
     <div class="sidebar-bottom">
       <div class="mini-status"><b id="sideShop">DPRO NAIL</b><br><span id="sideApi">API確認中</span></div>
       <button class="side-btn" onclick="clearAdminCode()">管理コードを削除</button>
-      <a id="dproGuideCenterLink" class="side-btn nail-guide" href="guide-center.html?guide=1" target="_blank" rel="noopener">？ 操作ガイド</a>
+      <button type="button" id="nailR13Support" class="nail-r13-entry side-btn" aria-haspopup="dialog">？ 操作サポート</button>
     </div>
   </aside>
 
@@ -740,6 +740,7 @@ window.addEventListener("DOMContentLoaded",async()=>{
 </script>
   <script src="nail-common-ui.js?v=20261130-r1"></script>
   <script src="owner-ui.js?v=20261130-r1"></script>
-  <script src="dpro-tutorial-nail.js?v=20261130-r1" defer></script>
+<script src="nail-r13-content.js?v=20261210" defer></script>
+<script src="nail-r13-support.js?v=20261210" data-role="owner" defer></script>
 </body>
 </html>

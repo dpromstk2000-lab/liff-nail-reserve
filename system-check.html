@@ -57,6 +57,7 @@
   </style>
   <meta name="dpro-final-version" content="STEP NAIL-NEXT-10">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
+<link rel="stylesheet" href="nail-r13-support.css?v=20261210">
 </head>
 <body>
   <div id="dproFinalVersion" data-version="STEP NAIL-NEXT-10" hidden>STEP NAIL-NEXT-10</div>
@@ -96,6 +97,7 @@
       <a href="#data">データ件数</a>
       <a href="#urls">確認URL</a>
       <a href="#logPanel">結果ログ</a>
+    <button type="button" id="nailR13Support" class="nail-r13-entry" aria-haspopup="dialog">？ 操作サポート</button>
     </nav>
 
     <main class="grid">
@@ -329,5 +331,7 @@
       const saved=localStorage.getItem("DPRO_NAIL_SYSTEM_CHECK_ADMIN_CODE");if(saved)$("adminCode").value=saved;
     });
   </script>
+<script src="nail-r13-content.js?v=20261210" defer></script>
+<script src="nail-r13-support.js?v=20261210" data-role="check" defer></script>
 </body>
 </html>

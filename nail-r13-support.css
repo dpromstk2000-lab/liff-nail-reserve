@@ -1,0 +1,25 @@
+/* R13C NAIL: single entry and modal. Scoped styles only. */
+#nailR13Support{font:inherit;font-weight:800;white-space:nowrap;flex:0 0 auto;min-height:42px;padding:9px 13px;border:1px solid #a9b8c8;border-radius:10px;background:#edf4fb;color:#17477b;cursor:pointer;line-height:1.35}
+#sidebar #nailR13Support{width:100%;text-align:left;background:#40516b;color:#fff;border-color:#8aa0b8}
+#nailR13Dialog,#nailR13Tour{box-sizing:border-box;color:#253342;background:#fff;border:1px solid #d6dee6;border-radius:16px;font:16px/1.5 system-ui,sans-serif;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;box-shadow:0 18px 70px #0004}
+#nailR13Dialog{width:780px;margin:auto;position:fixed;overflow:auto;overscroll-behavior:contain}
+#nailR13Dialog::backdrop,#nailR13Tour::backdrop{background:#0008}
+#nailR13Dialog *,#nailR13Tour *{box-sizing:border-box}
+#nailR13Dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:19px 20px 0}
+#nailR13Dialog h2{margin:0;font-size:22px;line-height:1.35;color:#253342}#nailR13Dialog p{margin:4px 0;color:#536477;font-size:13px}
+#nailR13Dialog .nail-r13-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:17px 20px 12px}
+#nailR13Dialog .nail-r13-card{font:inherit;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:156px;padding:14px;border:1px solid;border-radius:12px;text-align:left;text-decoration:none;white-space:normal;cursor:pointer;overflow-wrap:anywhere}
+#nailR13Dialog .nail-r13-card b{font-size:16px;line-height:1.35}#nailR13Dialog .nail-r13-card span{font-size:13px}#nailR13Dialog .nail-r13-card small{margin-top:auto;font-size:12px;font-weight:800}
+#nailR13Dialog .nail-r13-blue{background:#f3f8ff;border-color:#b5cde5;color:#17477b}#nailR13Dialog .nail-r13-green{background:#f7fcf8;border-color:#b8d6c3;color:#174c3c}#nailR13Dialog .nail-r13-yellow{background:#fffbf2;border-color:#e6cfaa;color:#745016}
+#nailR13Dialog .nail-r13-note{padding:0 20px 18px;color:#475569;font-size:13px;overflow-wrap:anywhere}#nailR13Dialog .nail-r13-note a{color:#17477b;font-weight:800}
+#nailR13Dialog .nail-r13-close,#nailR13Tour button{font:inherit;font-weight:700;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#253342;padding:7px 12px;min-height:40px;cursor:pointer}
+#nailR13Dialog :focus-visible,#nailR13Tour :focus-visible,#nailR13Support:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+#nailR13Tour{position:fixed;inset:auto;margin:0;width:min(360px,calc(100vw - 16px));display:flex;flex-direction:column;overflow:hidden;max-height:min(260px,calc(100dvh - 16px));z-index:2147483000}
+#nailR13Tour:not([open]){display:none}#nailR13Tour::backdrop{background:transparent}
+#nailR13Tour .nail-r13-handle{font-size:13px;font-weight:800;padding:8px 12px;background:#e7f3eb;color:#174c3c;cursor:grab;touch-action:none;user-select:none;flex-shrink:0}
+#nailR13Tour .nail-r13-body{padding:8px 12px;overflow:auto;min-height:0;overscroll-behavior:contain}#nailR13Tour h2{font-size:16px;margin:0 0 4px}#nailR13Tour p{font-size:13px;line-height:1.55;margin:4px 0;overflow-wrap:anywhere}#nailR13Tour .nail-r13-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px;border-top:1px solid #d6dee6;flex-shrink:0}#nailR13Tour button{font-size:13px;padding:5px 3px}#nailR13Tour button:disabled{opacity:.5;cursor:not-allowed}#nailR13Tour .nail-r13-next{background:#174c3c;color:#fff}
+#nailR13Highlight{position:fixed;pointer-events:none;border:3px solid #16834c;border-radius:8px;z-index:2147482999;box-shadow:0 0 0 3px #fff;box-sizing:border-box}#nailR13Highlight[hidden]{display:none!important}
+@media(max-width:650px){#nailR13Dialog .nail-r13-grid{grid-template-columns:1fr;gap:8px;padding:12px}#nailR13Dialog header{padding:12px 12px 0}#nailR13Dialog .nail-r13-card{min-height:0;padding:11px;gap:4px}#nailR13Dialog .nail-r13-note{padding:0 12px 12px}#nailR13Dialog h2{font-size:19px}#nailR13Tour{max-height:min(225px,calc(100dvh - 16px))}}
+/* Existing noninteractive login toast must not block the sole support entrance on narrow screens. */
+body:has(#sidebar.open) #toast.toast{pointer-events:none}
+#nailR13Dialog .nail-r13-close{white-space:nowrap;flex:0 0 auto}

@@ -229,7 +229,7 @@ body.nail-operation-owner #view-check{display:none!important}
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="canonical" href="https://dpro-shop.com/systems/nail">
   <meta name="dpro-product-ready-version" content="NAIL-PR1-20260822">
-  <link rel="stylesheet" href="dpro-tutorial-nail.css?v=TUTORIAL-NAIL-R3-V1.1">
+<link rel="stylesheet" href="nail-r13-support.css?v=20261210">
 </head>
 <body class="nail-operation-demo-page nail-operation-customer">
 <section class="nail-operation-demo-banner" aria-label="公開操作デモの案内">
@@ -266,7 +266,8 @@ body.nail-operation-owner #view-check{display:none!important}
       </div>
     </header>
 
-    <div class="progress-wrap"><nav class="progress" id="progress" aria-label="予約の進み具合"></nav></div>
+    <div class="progress-wrap"><nav class="progress" id="progress" aria-label="予約の進み具合"><button type="button" id="nailR13Support" class="nail-r13-entry" aria-haspopup="dialog">？ 操作サポート</button></nav></div>
+    <script>const nailR13Entry=document.getElementById("nailR13Support");</script>
 
     <main>
       <section class="panel" id="stepMethod">
@@ -453,6 +454,7 @@ body.nail-operation-owner #view-check{display:none!important}
     function renderProgress(){
       const current = steps.findIndex(item=>item[0]===state.step);
       $("progress").innerHTML = steps.map((item,index)=>`<span class="pstep ${index<current?"done":""} ${index===current?"active":""}">${index+1}. ${item[1]}</span>`).join("");
+      $("progress").append(document.getElementById("nailR13Support") || nailR13Entry);
     }
 
     function showOnly(step){
@@ -653,6 +655,7 @@ body.nail-operation-owner #view-check{display:none!important}
     function resetFlow(){if(confirm("選択内容をリセットしますか？"))location.reload()}
     window.addEventListener("DOMContentLoaded",init);
   </script>
-  <script src="dpro-tutorial-nail.js?v=TUTORIAL-NAIL-R3-V1.1" defer></script>
+<script src="nail-r13-content.js?v=20261210" defer></script>
+<script src="nail-r13-support.js?v=20261210" data-role="customer" defer></script>
 </body>
 </html>
