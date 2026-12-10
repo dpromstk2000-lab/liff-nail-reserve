@@ -1,0 +1,155 @@
+name: DPRO NAIL R13C isolated browser QA and read-only health
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'r13c-nail-review*'
+    paths:
+      - 'nail-r13-*'
+      - 'owner.html'
+      - 'owner-ipad.html'
+      - 'index.html'
+      - 'member.html'
+      - 'system-check.html'
+      - 'guide-center.html'
+      - 'print-manual.html'
+      - 'demo-guide.html'
+      - '.github/workflows/dpro-nail-r13c-qa.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser and PDF inspection tools
+        run: |
+          python -m pip install playwright pymupdf
+          python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Syntax and immutable source evidence
+        run: |
+          node --check nail-r13-support.js
+          node --check nail-r13-content.js
+          node --check nail-r13-docs.js
+          git rev-parse HEAD
+          git diff --exit-code
+      - name: Real browser QA, intercepted fixture only (no external traffic)
+        run: |
+          mkdir -p r13c-nail-qa
+          cat > /tmp/nail-r13c-test.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          from urllib.parse import urlparse,parse_qs
+          import json,mimetypes,fitz
+          root=Path.cwd();patch=root;ev=root/'r13c-nail-qa';ev.mkdir(exist_ok=True);base='https://dpromstk2000-lab.github.io/liff-nail-reserve/'
+          roles={'owner':'owner.html','ipad':'owner-ipad.html','customer':'index.html','member':'member.html','check':'system-check.html','staff':'owner-ipad.html?staff_mode=1&staff_code=fixture_staff'}
+          health={'ok':True,'systemCode':'NAIL','shop_code':'nail_demo','environment':'demo','productionGuard':True,'systemCheckReady':True,'versionsAligned':True,'database':{'ok':True},'security':{'lineIdentityServerVerify':True,'staffBoundaryReady':True,'secretsClientExposed':False},'worker_version':'fixture-only'}
+          checks=[];errors=[];blocked=[];reqs=[];auth=[];state={'healthy':True}
+          def run(name,fn):
+           try: detail=fn(); checks.append({'name':name,'status':'PASS','detail':detail});print('PASS',name,flush=True)
+           except Exception as exc: checks.append({'name':name,'status':'FAIL','detail':str(exc)[:500]});print('FAIL',name,str(exc)[:350],flush=True)
+           (ev/'qa-results.json').write_text(json.dumps({'checks':checks,'errors':errors,'blocked':blocked,'fixture_auth_only':auth,'requests':reqs},ensure_ascii=False,indent=2))
+          def route(r):
+           u=urlparse(r.request.url);path=u.path;m=r.request.method
+           if u.netloc=='dpromstk2000-lab.github.io' and path.startswith('/liff-nail-reserve/'):
+            f=path.removeprefix('/liff-nail-reserve/') or 'index.html';q=patch/f if (patch/f).exists() else root/f
+            if q.is_file():r.fulfill(status=200,body=q.read_bytes(),content_type=mimetypes.guess_type(f)[0] or 'application/octet-stream');return
+           if u.netloc=='dpro-nail-line-api.dpromstk2000.workers.dev':
+            reqs.append({'method':m,'path':path})
+            if m=='POST' and path=='/api/security/staff/session':auth.append(path);r.fulfill(json={'ok':True,'staffSessionToken':'fixture-only','expiresAt':'2099-01-01T00:00:00Z'},headers={'Access-Control-Allow-Origin':'*'});return
+            if m!='GET':blocked.append({'method':m,'path':path});r.abort();return
+            data={'ok':True,'shop_code':'nail_demo','date':parse_qs(u.query).get('date',['2026-12-10'])[0],'counts':{},'today_reservations':[],'today_tasks':[],'customers':[],'treatments':[],'designs':[],'services':[],'options':[],'staff':[],'settings':{},'found':False}
+            if path=='/api/health':data=health if state['healthy'] else {**health,'ok':False,'productionGuard':False}
+            r.fulfill(status=200,json=data,headers={'Access-Control-Allow-Origin':'*'});return
+           blocked.append({'method':m,'path':u.netloc+path});r.abort()
+          def setup(p,role,w):
+           p.goto(base+roles[role],wait_until='domcontentloaded');p.wait_for_timeout(100)
+           if role=='owner':
+            p.locator('#unlockCode').fill('1234');p.locator('#unlock button').click();p.locator('#unlock').wait_for(state='hidden',timeout=3000)
+            if w<=780:p.locator('.menu-toggle').click();p.wait_for_timeout(250)
+           if role in ('ipad','staff'):
+            p.locator('#loginCode').fill('1234');p.locator('#loginScreen button').click();p.locator('#loginScreen').wait_for(state='hidden',timeout=3000)
+          def popup(p,role,w):
+           entry=p.locator('#nailR13Support');assert entry.count()==1;assert p.locator('#dproGuideCenterLink,#dproTutorialNailLauncher').count()==0;assert p.locator('.nail-r13-card:visible').count()==0
+           assert p.evaluate('''()=>{const el=document.getElementById('nailR13Support');return el===el.parentElement.lastElementChild}''')
+           entry.click(timeout=3000);assert p.locator('.nail-r13-card:visible').count()==3
+           b=p.locator('#nailR13Dialog').bounding_box();assert b['x']>=0 and b['x']+b['width']<=w+1 and b['y']>=0 and b['y']+b['height']<=p.viewport_size['height']+1
+           c=[x.bounding_box() for x in p.locator('.nail-r13-card').all()];assert (abs(c[0]['y']-c[1]['y'])<2 if w>650 else c[0]['y']<c[1]['y']<c[2]['y'])
+           if w in (1440,320) and role in ('owner','customer'):p.screenshot(path=str(ev/f'{role}-popup-{w}.png'))
+           p.keyboard.press('Escape');assert not p.locator('#nailR13Dialog').is_visible();p.wait_for_timeout(30);assert p.evaluate('document.activeElement.id')=='nailR13Support'
+           return f'{role}, {w}px; nav-end, 3 cards, Esc, focus'
+          def links(p,role):
+           p.locator('#nailR13Support').click();initial=p.url
+           for cls,file in [('blue','guide-center.html'),('yellow','print-manual.html')]:
+            with p.expect_popup(timeout=3000) as pop:p.locator('.nail-r13-'+cls).click()
+            other=pop.value;other.wait_for_load_state('domcontentloaded');assert other.url==base+file+'?role='+role;assert other.locator('#roleLabel').inner_text();assert p.url==initial
+            with other.expect_event('close',timeout=4000):other.locator('#closeTab').click()
+           p.locator('.nail-r13-close').click();return '2 tabs, role match, origin unchanged'
+          def tour(p,role,w):
+           state['healthy']=False;p.locator('#nailR13Support').click();p.locator('.nail-r13-green').click();p.wait_for_timeout(130);assert '停止' in p.locator('#nailR13Note').inner_text();assert not p.locator('#nailR13Tour').is_visible();p.locator('.nail-r13-close').click();state['healthy']=True
+           if role=='staff':return 'staff blocked, dedicated DEMO unverified'
+           p.locator('#nailR13Support').click();p.locator('.nail-r13-green').click();p.locator('#nailR13Tour').wait_for(state='visible',timeout=3000);n=0
+           while True:
+            p.wait_for_timeout(60);title=p.locator('#nailR13TourTitle').inner_text();n+=1;b=p.locator('#nailR13Tour').bounding_box();h=p.locator('#nailR13Highlight').bounding_box();assert h and h['width']>0,title+' target missing';assert b['x']>=0 and b['y']>=0 and b['x']+b['width']<=w+1 and b['y']+b['height']<=p.viewport_size['height']+1,title+' outside';overlap=max(0,min(b['x']+b['width'],h['x']+h['width'])-max(b['x'],h['x']))*max(0,min(b['y']+b['height'],h['y']+h['height'])-max(b['y'],h['y']));assert overlap==0,(title,overlap,b,h)
+            if n==1 and w in (1440,320) and role in ('owner','customer'):p.screenshot(path=str(ev/f'{role}-tour-{w}.png'))
+            btn=p.locator('.nail-r13-next');assert btn.is_enabled(),title;end=btn.inner_text()=='完了';btn.click();
+            if end:break
+            assert n<20
+           assert not p.locator('#nailR13Tour').is_visible();return f'{n} target steps, fixture only, no overlap'
+          with sync_playwright() as pw:
+           b=pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+           for w in (1440,320,768,390):
+            for role in roles:
+             c=b.new_context(viewport={'width':w,'height':900 if w>650 else 740},has_touch=w<=650);c.route('**/*',route);p=c.new_page();p.on('pageerror',lambda e:errors.append(str(e)[:200]));p.set_default_timeout(3000)
+             try:setup(p,role,w)
+             except Exception as e:run(f'setup-{role}-{w}',lambda:(_ for _ in ()).throw(e));c.close();continue
+             run(f'popup-{role}-{w}',lambda:popup(p,role,w))
+             if w in (1440,768,390,320):
+              run(f'links-{role}-{w}',lambda:links(p,role));run(f'tour-{role}-{w}',lambda:tour(p,role,w))
+             c.close()
+           c=b.new_context(viewport={'width':1440,'height':900});c.route('**/*',route)
+           for role in roles:
+            p=c.new_page();p.add_init_script('window.__printCalls=0;window.print=()=>{window.__printCalls++}');p.goto(base+'print-manual.html?role='+role,wait_until='domcontentloaded')
+            for mode in ('quick','detail'):
+             def pdf():
+              p.locator('#'+mode).click();before=p.evaluate('window.__printCalls');p.locator('#print').click();assert p.evaluate('window.__printCalls')==before+1
+              headings=p.locator('.paper .entry h3').all_inner_texts();path=ev/f'print-{role}-{mode}.pdf';p.pdf(path=str(path),prefer_css_page_size=True,print_background=True);doc=fitz.open(path);text=''.join(x.get_text() for x in doc);assert all(abs(x.rect.width-595)<3 and abs(x.rect.height-842)<3 for x in doc);assert all(len(x.get_text().strip())>50 for x in doc);assert mode!='quick' or len(doc)==1,f'quick {len(doc)} pages';assert all(''.join(h.split()) in ''.join(text.split()) for h in headings),'missing heading';return f'{len(doc)} pages A4, {len(headings)} headings, print called'
+             run(f'pdf-{role}-{mode}',pdf)
+            p.close()
+           c.close();b.close()
+          print('DONE',len(checks),flush=True)
+          assert not any(c['status']=='FAIL' for c in checks), 'isolated QA failure'
+          assert not errors, 'JS errors'
+          assert not [x for x in blocked if x['method'] not in ('GET','HEAD')], 'blocked mutation attempts'
+          assert all(x['method']=='GET' or x['path']=='/api/security/staff/session' for x in reqs), 'unexpected mutation attempts'
+          PY
+          python /tmp/nail-r13c-test.py
+      - name: Upload isolated QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nail-r13c-isolated-${{ github.sha }}
+          path: r13c-nail-qa/
+  public-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET health only; no auth, no writes; fail closed
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          url='https://dpro-nail-line-api.dpromstk2000.workers.dev/api/health'
+          with urllib.request.urlopen(url, timeout=25) as r:
+              assert r.status==200
+              h=json.load(r)
+          tests={'ok':h.get('ok') is True,'systemNAIL':h.get('systemCode')=='NAIL','demoShop':h.get('shop_code')=='nail_demo','demoEnvironment':h.get('environment')=='demo','productionGuard':h.get('productionGuard') is True,'systemCheckReady':h.get('systemCheckReady') is True,'versionsAligned':h.get('versionsAligned') is True,'databaseOK':(h.get('database') or {}).get('ok') is True,'lineIdentityServerVerify':(h.get('security') or {}).get('lineIdentityServerVerify') is True,'staffBoundaryReady':(h.get('security') or {}).get('staffBoundaryReady') is True,'secretsNotExposed':(h.get('security') or {}).get('secretsClientExposed') is False}
+          print(json.dumps(tests))
+          assert all(tests.values()),'Public health boundary unverified; no tutorial approval'
+          PY
